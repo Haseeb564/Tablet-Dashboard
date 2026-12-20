@@ -488,29 +488,31 @@ private fun NowPlayingTile(track: Track, session: MediaController?, onOpen: (() 
     Tile(modifier, onClick = onOpen, onClickLabel = "Show full screen") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
-                AlbumArt(track.art, RoundedCornerShape(12.dp), 36.sp, Modifier.size(88.dp))
+                CoverFade(track, Modifier.size(88.dp)) { AlbumArt(it.small, RoundedCornerShape(12.dp), 36.sp, Modifier.fillMaxSize()) }
                 // Sticks out a little, so it stands out from the cover.
                 if (session != null) AppLogo(session.packageName, Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp))
             }
             Spacer(Modifier.width(16.dp))
             Column {
-                Text(
-                    text = track.title,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = track.artist,
-                    color = Dim,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                SongText(track) { title, artist ->
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = artist,
+                        color = Dim,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 // The buttons are bigger than their icons, so shift them to line up with the text.
                 Row(
                     Modifier

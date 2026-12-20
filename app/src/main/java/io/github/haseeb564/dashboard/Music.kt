@@ -91,7 +91,7 @@ fun rememberMusicState(): MusicState {
             }
             try {
                 musicChanges(context).collect {
-                    state = it
+                    state = it.keepingCover(state)
                     if (it is MusicState.Ready) it.session?.let { session -> saveLastMusicApp(context, session) }
                 }
             } catch (_: SecurityException) {
@@ -121,15 +121,28 @@ fun rememberSongFraction(progress: Progress): Float {
 }
 
 /**
+ * Android hands over a new copy of the cover with every change, even a pause. This keeps the old copy
+ * if it's the same picture, so the cover only counts as changed when it really has.
+ */
+internal fun MusicState.keepingCover(old: MusicState): MusicState {
+    if (this !is MusicState.Ready || old !is MusicState.Ready) return this
+    val cover = old.track.art ?: return this
+    return if (track.art?.sameAs(cover) == true) copy(track = track.copy(art = cover)) else this
+}
+
+/** A cover as it comes with the song, and where the music app shares it at full size. */
+data class CoverArt(val small: Bitmap?, val full: Uri?)
+
+/**
  * The song's cover at full size. Android shrinks the one that comes with the song, so that's only
  * used until the full one has loaded, or if the music app doesn't share it.
  */
 @Composable
-fun rememberCover(track: Track): Bitmap? {
+fun rememberCover(art: CoverArt): Bitmap? {
     val context = LocalContext.current
-    var full by remember(track.artUri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(context, track.artUri) {
-        val uri = track.artUri ?: return@LaunchedEffect
+    var full by remember(art.full) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(context, art.full) {
+        val uri = art.full ?: return@LaunchedEffect
         // Just after the song changes, the music app may still be fetching it.
         repeat(3) {
             full = withContext(Dispatchers.IO) { loadCover(context, uri) }
@@ -137,7 +150,7 @@ fun rememberCover(track: Track): Bitmap? {
             delay(1_000)
         }
     }
-    return full ?: track.art
+    return full ?: art.small
 }
 
 private fun loadCover(context: Context, uri: Uri): Bitmap? =

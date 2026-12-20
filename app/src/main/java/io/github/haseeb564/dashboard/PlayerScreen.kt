@@ -79,16 +79,15 @@ internal fun PlayerScreen(
     app: MusicApp?,
     onClose: () -> Unit,
 ) {
-    val cover = rememberCover(track)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Backdrop(track.art)
+        CoverFade(track, Modifier.fillMaxSize().blur(48.dp)) { Backdrop(it.small) }
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp).shiftEachMinute(now)) {
             val top = @Composable { TopRow(now, hours24, onClose) }
             val controls = @Composable { Controls(track, session, app) }
             if (maxWidth > maxHeight) {
                 val coverSize = minOf(maxHeight, maxWidth * 0.45f)
                 Row(Modifier.fillMaxSize(), Arrangement.spacedBy(48.dp), Alignment.CenterVertically) {
-                    Cover(cover, Modifier.size(coverSize))
+                    Cover(track, Modifier.size(coverSize))
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         top()
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { controls() }
@@ -98,7 +97,7 @@ internal fun PlayerScreen(
                 Column(Modifier.fillMaxSize(), Arrangement.spacedBy(32.dp)) {
                     top()
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Cover(cover, Modifier.aspectRatio(1f))
+                        Cover(track, Modifier.aspectRatio(1f))
                     }
                     controls()
                 }
@@ -107,17 +106,20 @@ internal fun PlayerScreen(
     }
 }
 
-/** The cover's colours, blurred and darkened behind everything. */
+/** The cover's colours, darkened behind everything. */
 @Composable
 private fun Backdrop(art: Bitmap?) {
-    if (art == null) return
+    if (art == null) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
     // Stretching a tiny copy already blurs it, which is all Android 11 and older can do.
     val colours = remember(art) { art.scale(24, 24).asImageBitmap() }
     // Dark enough to read the small text even over a white cover.
     Image(
         bitmap = colours,
         contentDescription = null,
-        modifier = Modifier.fillMaxSize().blur(48.dp),
+        modifier = Modifier.fillMaxSize(),
         contentScale = ContentScale.Crop,
         colorFilter = ColorFilter.tint(Color.Black.copy(alpha = 0.7f), BlendMode.SrcAtop),
         filterQuality = FilterQuality.High,
@@ -125,7 +127,9 @@ private fun Backdrop(art: Bitmap?) {
 }
 
 @Composable
-private fun Cover(art: Bitmap?, modifier: Modifier) = AlbumArt(art, RoundedCornerShape(24.dp), 120.sp, modifier)
+private fun Cover(track: Track, modifier: Modifier) {
+    CoverFade(track, modifier) { AlbumArt(rememberCover(it), RoundedCornerShape(24.dp), 120.sp, Modifier.fillMaxSize()) }
+}
 
 @Composable
 private fun TopRow(now: LocalDateTime, hours24: Boolean, onClose: () -> Unit) {
@@ -146,16 +150,18 @@ private fun Controls(track: Track, session: MediaController?, app: MusicApp?) {
     val context = LocalContext.current
     val controls = session?.transportControls
     Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = track.title,
-            color = Color.White,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(track.artist, color = Soft, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SongText(track) { title, artist ->
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(artist, color = Soft, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Spacer(Modifier.height(16.dp))
         track.progress?.let { SeekBar(it, track.canSeek) { place -> controls?.seekTo(place) } }
         Spacer(Modifier.height(8.dp))
