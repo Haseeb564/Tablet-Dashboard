@@ -2,6 +2,7 @@ package io.github.haseeb564.dashboard
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -46,7 +47,7 @@ sealed interface MusicState {
     data object Loading : MusicState
     data object NeedsAccess : MusicState
     data object Nothing : MusicState
-    data class Ready(val track: Track, val controls: MediaController.TransportControls?) : MusicState
+    data class Ready(val track: Track, val session: MediaController?) : MusicState
 }
 
 /** What's playing in Spotify or any other music app, with the controls for it. */
@@ -109,10 +110,14 @@ private fun musicChanges(context: Context): Flow<MusicState> = callbackFlow {
 /** Whatever is playing, or failing that the paused app Android lists first (the latest used). */
 private fun pickMusic(sessions: List<MediaController>): MusicState {
     val ready = sessions.mapNotNull { session ->
-        session.track()?.let { MusicState.Ready(it, session.transportControls) }
+        session.track()?.let { MusicState.Ready(it, session) }
     }
     return ready.firstOrNull { it.track.playing } ?: ready.firstOrNull() ?: MusicState.Nothing
 }
+
+/** Opens the app that's playing. Null if it has no screen to open, such as music sent over Bluetooth. */
+fun MediaController.launchIntent(context: Context): Intent? =
+    context.packageManager.getLaunchIntentForPackage(packageName)
 
 /** Null for sessions with no song to show, such as phone calls. */
 private fun MediaController.track(): Track? {

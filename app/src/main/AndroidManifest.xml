@@ -11,6 +11,17 @@
     <!-- Calendar: the event happening now and the next one. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
 
+    <!-- Android hides other apps unless they're listed, and tapping the music tile opens one of these. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MUSIC" />
+        </intent>
+    </queries>
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

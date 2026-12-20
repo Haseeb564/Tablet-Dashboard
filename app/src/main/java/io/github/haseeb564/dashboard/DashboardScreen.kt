@@ -17,6 +17,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -198,13 +200,14 @@ private fun SidePanel(
 private fun Tile(
     modifier: Modifier,
     onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier
             .clip(RoundedCornerShape(28.dp))
             .background(TileColor)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
         content = content,
@@ -267,7 +270,7 @@ private fun WeatherTile(state: WeatherState, modifier: Modifier) {
             modifier = modifier,
         )
         WeatherState.NoLocation -> MessageTile("Can't find location", "Tap to check location settings", modifier) {
-            context.openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
         WeatherState.NoConnection -> MessageTile("Weather", "No connection. Trying again…", modifier)
         is WeatherState.Ready -> WeatherNowTile(state.weather, modifier)
@@ -322,6 +325,7 @@ private fun WeatherNowTile(weather: Weather, modifier: Modifier) {
 
 @Composable
 private fun CalendarTile(state: CalendarState, today: LocalDate, modifier: Modifier) {
+    val context = LocalContext.current
     when (state) {
         CalendarState.Loading -> MessageTile("Calendar", "Loading…", modifier)
         CalendarState.NeedsPermission -> PermissionTile(
@@ -331,10 +335,9 @@ private fun CalendarTile(state: CalendarState, today: LocalDate, modifier: Modif
             modifier = modifier,
         )
         is CalendarState.Ready -> if (state.current == null && state.next == null) {
-            MessageTile("Calendar", "Nothing coming up", modifier)
+            MessageTile("Calendar", "Nothing coming up", modifier) { context.openCalendarApp() }
         } else {
-            val context = LocalContext.current
-            Tile(modifier) {
+            Tile(modifier, onClick = { context.openCalendarApp() }, onClickLabel = "Open your calendar") {
                 state.current?.let { EventRow(it, "Now · " + it.endText(context, today)) }
                 if (state.current != null && state.next != null) Spacer(Modifier.height(6.dp))
                 state.next?.let { EventRow(it, "Next · " + it.startText(context, today)) }
@@ -390,7 +393,7 @@ private fun PermissionTile(permission: String, title: String, ask: String, modif
     if (blocked) {
         MessageTile("$title needs your permission", "Tap to allow it in settings", modifier) {
             val app = Uri.fromParts("package", context.packageName, null)
-            context.openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+            context.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
         }
     } else {
         MessageTile(title, ask, modifier) { request.launch(permission) }
@@ -406,13 +409,16 @@ private fun MusicTile(state: MusicState, modifier: Modifier) {
             context.openMusicAccessSettings()
         }
         MusicState.Nothing -> MessageTile("Music", "Nothing playing", modifier)
-        is MusicState.Ready -> NowPlayingTile(state.track, state.controls, modifier)
+        is MusicState.Ready -> NowPlayingTile(state.track, state.session, modifier)
     }
 }
 
 @Composable
-private fun NowPlayingTile(track: Track, controls: MediaController.TransportControls?, modifier: Modifier) {
-    Tile(modifier) {
+private fun NowPlayingTile(track: Track, session: MediaController?, modifier: Modifier) {
+    val context = LocalContext.current
+    val controls = session?.transportControls
+    val app = remember(session?.packageName) { session?.launchIntent(context) }
+    Tile(modifier, onClick = app?.let { { context.open(it) } }, onClickLabel = "Open the music app") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AlbumArt(track.art)
             Spacer(Modifier.width(16.dp))
@@ -435,7 +441,13 @@ private fun NowPlayingTile(track: Track, controls: MediaController.TransportCont
                     overflow = TextOverflow.Ellipsis,
                 )
                 // The buttons are bigger than their icons, so shift them to line up with the text.
-                Row(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier
+                        .offset(x = (-12).dp)
+                        // Just missing a button, or pressing a greyed-out one, shouldn't open the music app.
+                        .pointerInput(Unit) { detectTapGestures { } },
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     MusicButton(R.drawable.ic_previous, "Previous", track.canGoBack) { controls?.skipToPrevious() }
                     if (track.playing) {
                         MusicButton(R.drawable.ic_pause, "Pause") { controls?.pause() }
@@ -489,13 +501,19 @@ private fun Context.openMusicAccessSettings() {
             Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
             musicAccessComponent(this).flattenToString(),
         )
-        if (openSettings(direct)) return
+        if (open(direct)) return
     }
-    openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 }
 
-/** False if this tablet has no such settings page. */
-private fun Context.openSettings(intent: Intent): Boolean =
+private fun Context.openCalendarApp() {
+    val calendar = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)
+    // Without NEW_TASK it opens inside this app, and the Dashboard icon would then show the calendar.
+    open(calendar.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** False if this tablet has no such app or settings page. */
+private fun Context.open(intent: Intent): Boolean =
     try {
         startActivity(intent)
         true
@@ -528,7 +546,7 @@ private fun DashboardPreview() {
         ),
         music = MusicState.Ready(
             Track("Song title", "Artist", art = null, playing = true, canGoBack = true, canSkip = true),
-            controls = null,
+            session = null,
         ),
     )
 }
