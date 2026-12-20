@@ -57,7 +57,14 @@ data class Track(
     val extras: List<PlaybackState.CustomAction> = emptyList(),
     /** Where the music app shares the cover at full size, if it does. */
     val artUri: Uri? = null,
-)
+    /** Its button was pressed, but the music app hasn't said yet that it's playing. */
+    val coming: Boolean = false,
+    /** Another song was asked for, and there's no telling which one that will be. */
+    val leaving: Boolean = false,
+) {
+    /** What makes it a different song. */
+    val song get() = title to artist
+}
 
 /**
  * How far into the song it was at [measuredAt], in milliseconds. Music apps only report this when
@@ -73,7 +80,7 @@ sealed interface MusicState {
     data object Loading : MusicState
     data object NeedsAccess : MusicState
     data object Nothing : MusicState
-    data class Ready(val track: Track, val session: MediaController?) : MusicState
+    data class Ready(val track: Track, val session: MediaController?, val skipper: SongSkipper? = null) : MusicState
 }
 
 /** What's playing in Spotify or any other music app, with the controls for it. */
@@ -90,9 +97,12 @@ fun rememberMusicState(): MusicState {
                 return@repeatOnLifecycle
             }
             try {
-                musicChanges(context).collect {
-                    state = it.keepingCover(state)
-                    if (it is MusicState.Ready) it.session?.let { session -> saveLastMusicApp(context, session) }
+                musicChanges(context).collect { sessions ->
+                    val old = state
+                    // A new song can come with dozens of changes at once, so keep them from holding up the screen.
+                    val new = withContext(Dispatchers.Default) { pickMusic(sessions).keepingCover(old) }
+                    state = new
+                    if (new is MusicState.Ready) new.session?.let { session -> saveLastMusicApp(context, session) }
                 }
             } catch (_: SecurityException) {
                 // Access was taken away between the check above and here.
@@ -100,7 +110,7 @@ fun rememberMusicState(): MusicState {
             }
         }
     }
-    return state
+    return rememberSkips(state)
 }
 
 /** How far the song is, from 0 to 1, moving along each second while it plays. */
@@ -153,7 +163,7 @@ fun rememberCover(art: CoverArt): Bitmap? {
     return full ?: art.small
 }
 
-private fun loadCover(context: Context, uri: Uri): Bitmap? =
+internal fun loadCover(context: Context, uri: Uri): Bitmap? =
     try {
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
@@ -171,19 +181,19 @@ internal fun coverSampleSize(width: Int, height: Int): Int {
     return sample
 }
 
-/** Emits the current music, then again whenever a song, its state or the playing app changes. */
-private fun musicChanges(context: Context): Flow<MusicState> = callbackFlow {
+/** Emits the apps with music, then again whenever a song, its state or the apps change. */
+private fun musicChanges(context: Context): Flow<List<MediaController>> = callbackFlow {
     val manager = context.getSystemService(MediaSessionManager::class.java)
     val component = musicAccessComponent(context)
     var watched = emptyList<MediaController>()
 
     val songChanges = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            trySend(pickMusic(watched))
+            trySend(watched)
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            trySend(pickMusic(watched))
+            trySend(watched)
         }
     }
 
@@ -191,7 +201,7 @@ private fun musicChanges(context: Context): Flow<MusicState> = callbackFlow {
         watched.forEach { it.unregisterCallback(songChanges) }
         watched = sessions
         watched.forEach { it.registerCallback(songChanges) }
-        trySend(pickMusic(watched))
+        trySend(watched)
     }
 
     val appChanges = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty()) }

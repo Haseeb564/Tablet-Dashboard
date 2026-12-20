@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -150,8 +151,7 @@ fun DashboardScreen(onClose: (() -> Unit)? = null) {
                 PlayerScreen(
                     now = now,
                     hours24 = settings.hours.is24Hour(context),
-                    track = playing.track,
-                    session = playing.session,
+                    music = playing,
                     app = remember(player) { player?.let { musicApp(context, it) } },
                     onClose = { screen = Screen.Dashboard },
                 )
@@ -478,17 +478,19 @@ private fun MusicTile(state: MusicState, onOpen: (() -> Unit)?, modifier: Modifi
                 MessageTile("Nothing playing", "Tap to open ${app.name}", modifier) { context.open(app.intent) }
             }
         }
-        is MusicState.Ready -> NowPlayingTile(state.track, state.session, onOpen, modifier)
+        is MusicState.Ready -> NowPlayingTile(state, onOpen, modifier)
     }
 }
 
 @Composable
-private fun NowPlayingTile(track: Track, session: MediaController?, onOpen: (() -> Unit)?, modifier: Modifier) {
+private fun NowPlayingTile(music: MusicState.Ready, onOpen: (() -> Unit)?, modifier: Modifier) {
+    val (track, session, skipper) = music
     val controls = session?.transportControls
+    val dim = songAlpha(track)
     Tile(modifier, onClick = onOpen, onClickLabel = "Show full screen") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
-                CoverFade(track, Modifier.size(88.dp)) { AlbumArt(it.small, RoundedCornerShape(12.dp), 36.sp, Modifier.fillMaxSize()) }
+                CoverFade(track, Modifier.size(88.dp).graphicsLayer { alpha = dim.value }) { AlbumArt(it.small, RoundedCornerShape(12.dp), 36.sp, Modifier.fillMaxSize()) }
                 // Sticks out a little, so it stands out from the cover.
                 if (session != null) AppLogo(session.packageName, Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp))
             }
@@ -521,13 +523,13 @@ private fun NowPlayingTile(track: Track, session: MediaController?, onOpen: (() 
                         .pointerInput(Unit) { detectTapGestures { } },
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    RoundButton(R.drawable.ic_previous, "Previous", enabled = track.canGoBack) { controls?.skipToPrevious() }
+                    RoundButton(R.drawable.ic_previous, "Previous", enabled = track.canGoBack) { skipper?.previous(music) }
                     if (track.playing) {
                         RoundButton(R.drawable.ic_pause, "Pause") { controls?.pause() }
                     } else {
                         RoundButton(R.drawable.ic_play, "Play") { controls?.play() }
                     }
-                    RoundButton(R.drawable.ic_next, "Next", enabled = track.canSkip) { controls?.skipToNext() }
+                    RoundButton(R.drawable.ic_next, "Next", enabled = track.canSkip) { skipper?.next(music) }
                 }
             }
         }

@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -74,16 +75,16 @@ private val Softer = Color.White.copy(alpha = 0.2f)
 internal fun PlayerScreen(
     now: LocalDateTime,
     hours24: Boolean,
-    track: Track,
-    session: MediaController?,
+    music: MusicState.Ready,
     app: MusicApp?,
     onClose: () -> Unit,
 ) {
+    val track = music.track
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         CoverFade(track, Modifier.fillMaxSize().blur(48.dp)) { Backdrop(it.small) }
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp).shiftEachMinute(now)) {
             val top = @Composable { TopRow(now, hours24, onClose) }
-            val controls = @Composable { Controls(track, session, app) }
+            val controls = @Composable { Controls(music, app) }
             if (maxWidth > maxHeight) {
                 val coverSize = minOf(maxHeight, maxWidth * 0.45f)
                 Row(Modifier.fillMaxSize(), Arrangement.spacedBy(48.dp), Alignment.CenterVertically) {
@@ -128,7 +129,8 @@ private fun Backdrop(art: Bitmap?) {
 
 @Composable
 private fun Cover(track: Track, modifier: Modifier) {
-    CoverFade(track, modifier) { AlbumArt(rememberCover(it), RoundedCornerShape(24.dp), 120.sp, Modifier.fillMaxSize()) }
+    val dim = songAlpha(track)
+    CoverFade(track, modifier.graphicsLayer { alpha = dim.value }) { AlbumArt(rememberCover(it), RoundedCornerShape(24.dp), 120.sp, Modifier.fillMaxSize()) }
 }
 
 @Composable
@@ -146,7 +148,8 @@ private fun TopRow(now: LocalDateTime, hours24: Boolean, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Controls(track: Track, session: MediaController?, app: MusicApp?) {
+private fun Controls(music: MusicState.Ready, app: MusicApp?) {
+    val (track, session, skipper) = music
     val context = LocalContext.current
     val controls = session?.transportControls
     Column(Modifier.fillMaxWidth()) {
@@ -163,16 +166,16 @@ private fun Controls(track: Track, session: MediaController?, app: MusicApp?) {
             Text(artist, color = Soft, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(16.dp))
-        track.progress?.let { SeekBar(it, track.canSeek) { place -> controls?.seekTo(place) } }
+        track.progress?.let { SeekBar(it, track.canSeek, lengthKnown = !track.coming) { place -> controls?.seekTo(place) } }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-            RoundButton(R.drawable.ic_previous, "Previous", size = 72.dp, enabled = track.canGoBack) { controls?.skipToPrevious() }
+            RoundButton(R.drawable.ic_previous, "Previous", size = 72.dp, enabled = track.canGoBack) { skipper?.previous(music) }
             if (track.playing) {
                 RoundButton(R.drawable.ic_pause, "Pause", size = 96.dp) { controls?.pause() }
             } else {
                 RoundButton(R.drawable.ic_play, "Play", size = 96.dp) { controls?.play() }
             }
-            RoundButton(R.drawable.ic_next, "Next", size = 72.dp, enabled = track.canSkip) { controls?.skipToNext() }
+            RoundButton(R.drawable.ic_next, "Next", size = 72.dp, enabled = track.canSkip) { skipper?.next(music) }
         }
         Spacer(Modifier.height(16.dp))
         FlowRow(
@@ -193,7 +196,7 @@ private fun Controls(track: Track, session: MediaController?, app: MusicApp?) {
 
 /** Where the song is, with the time gone and the time left. Dragging it moves through the song. */
 @Composable
-private fun SeekBar(progress: Progress, canSeek: Boolean, onSeek: (Long) -> Unit) {
+private fun SeekBar(progress: Progress, canSeek: Boolean, lengthKnown: Boolean, onSeek: (Long) -> Unit) {
     // Where it was dragged to, until the music app says it's there.
     var dragged by remember { mutableStateOf<Float?>(null) }
     var holding by remember { mutableStateOf(false) }
@@ -237,7 +240,7 @@ private fun SeekBar(progress: Progress, canSeek: Boolean, onSeek: (Long) -> Unit
     val style = TextStyle(color = Soft, fontSize = 15.sp, fontFeatureSettings = "tnum")
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         Text(songTime(gone), style = style)
-        Text("-" + songTime(progress.duration - gone), style = style)
+        if (lengthKnown) Text("-" + songTime(progress.duration - gone), style = style)
     }
 }
 
