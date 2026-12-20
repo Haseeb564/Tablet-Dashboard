@@ -79,15 +79,16 @@ internal fun PlayerScreen(
     app: MusicApp?,
     onClose: () -> Unit,
 ) {
+    val cover = rememberCover(track)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Backdrop(track.art)
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp).shiftEachMinute(now)) {
             val top = @Composable { TopRow(now, hours24, onClose) }
             val controls = @Composable { Controls(track, session, app) }
             if (maxWidth > maxHeight) {
-                val cover = minOf(maxHeight, maxWidth * 0.45f)
+                val coverSize = minOf(maxHeight, maxWidth * 0.45f)
                 Row(Modifier.fillMaxSize(), Arrangement.spacedBy(48.dp), Alignment.CenterVertically) {
-                    Cover(track.art, Modifier.size(cover))
+                    Cover(cover, Modifier.size(coverSize))
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         top()
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { controls() }
@@ -97,7 +98,7 @@ internal fun PlayerScreen(
                 Column(Modifier.fillMaxSize(), Arrangement.spacedBy(32.dp)) {
                     top()
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Cover(track.art, Modifier.aspectRatio(1f))
+                        Cover(cover, Modifier.aspectRatio(1f))
                     }
                     controls()
                 }

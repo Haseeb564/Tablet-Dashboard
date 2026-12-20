@@ -3,6 +3,7 @@ package io.github.haseeb564.dashboard
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.session.MediaController
 import android.net.Uri
@@ -52,12 +53,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
@@ -73,6 +76,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
+import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -483,7 +487,11 @@ private fun NowPlayingTile(track: Track, session: MediaController?, onOpen: (() 
     val controls = session?.transportControls
     Tile(modifier, onClick = onOpen, onClickLabel = "Show full screen") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AlbumArt(track.art, RoundedCornerShape(12.dp), 36.sp, Modifier.size(88.dp))
+            Box {
+                AlbumArt(track.art, RoundedCornerShape(12.dp), 36.sp, Modifier.size(88.dp))
+                // Sticks out a little, so it stands out from the cover.
+                if (session != null) AppLogo(session.packageName, Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp))
+            }
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(
@@ -540,11 +548,28 @@ internal fun AlbumArt(art: Bitmap?, shape: Shape, noteSize: TextUnit, modifier: 
             bitmap = remember(art) { art.asImageBitmap() },
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.High,
             modifier = frame,
         )
     } else {
         Box(frame, contentAlignment = Alignment.Center) { Text("♪", color = Dim, fontSize = noteSize) }
     }
+}
+
+/** The logo of the app that's playing. Nothing if it isn't installed here, such as music sent over Bluetooth. */
+@Composable
+internal fun AppLogo(app: String, modifier: Modifier = Modifier) {
+    val apps = LocalContext.current.packageManager
+    val pixels = with(LocalDensity.current) { 32.dp.roundToPx() }
+    val (logo, name) = remember(app, pixels) {
+        try {
+            val info = apps.getApplicationInfo(app, 0)
+            info.loadIcon(apps).toBitmap(pixels, pixels).asImageBitmap() to info.loadLabel(apps)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+    } ?: return
+    Image(logo, contentDescription = "Playing in $name", modifier.size(32.dp))
 }
 
 @Composable

@@ -1,13 +1,16 @@
 package io.github.haseeb564.dashboard
 
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import androidx.compose.runtime.Composable
@@ -20,14 +23,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
 
 /**
  * Deliberately empty. Android only shows other apps' music to apps that have notification access,
@@ -49,6 +55,8 @@ data class Track(
     val canSeek: Boolean = false,
     /** Buttons the music app adds itself, such as shuffle. */
     val extras: List<PlaybackState.CustomAction> = emptyList(),
+    /** Where the music app shares the cover at full size, if it does. */
+    val artUri: Uri? = null,
 )
 
 /**
@@ -110,6 +118,44 @@ fun rememberSongFraction(progress: Progress): Float {
         }
     }
     return progress.fractionAt(now)
+}
+
+/**
+ * The song's cover at full size. Android shrinks the one that comes with the song, so that's only
+ * used until the full one has loaded, or if the music app doesn't share it.
+ */
+@Composable
+fun rememberCover(track: Track): Bitmap? {
+    val context = LocalContext.current
+    var full by remember(track.artUri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(context, track.artUri) {
+        val uri = track.artUri ?: return@LaunchedEffect
+        // Just after the song changes, the music app may still be fetching it.
+        repeat(3) {
+            full = withContext(Dispatchers.IO) { loadCover(context, uri) }
+            if (full != null) return@LaunchedEffect
+            delay(1_000)
+        }
+    }
+    return full ?: track.art
+}
+
+private fun loadCover(context: Context, uri: Uri): Bitmap? =
+    try {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
+        val options = BitmapFactory.Options().apply { inSampleSize = coverSampleSize(size.outWidth, size.outHeight) }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    } catch (_: Exception) {
+        // This runs the music app's code, which can fail in any way.
+        null
+    }
+
+/** How many times smaller to load a cover so it's at most 2048 pixels, which is plenty for a tablet. */
+internal fun coverSampleSize(width: Int, height: Int): Int {
+    var sample = 1
+    while (maxOf(width, height) / sample > 2048) sample *= 2
+    return sample
 }
 
 /** Emits the current music, then again whenever a song, its state or the playing app changes. */
@@ -205,6 +251,12 @@ private fun MediaController.track(): Track? {
         progress = playback?.progressOf(song),
         canSeek = actions and PlaybackState.ACTION_SEEK_TO != 0L,
         extras = playback?.customActions.orEmpty(),
+        // Only from the music app itself. Some give a web address, but covers shouldn't need the internet.
+        artUri = listOfNotNull(
+            song.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)?.toUri(),
+            song.getString(MediaMetadata.METADATA_KEY_ART_URI)?.toUri(),
+            about.iconUri,
+        ).firstOrNull { it.scheme == ContentResolver.SCHEME_CONTENT },
     )
 }
 

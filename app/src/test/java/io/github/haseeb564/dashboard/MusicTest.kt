@@ -32,6 +32,16 @@ class MusicTest {
     }
 
     @Test
+    fun `only huge covers are loaded smaller`() {
+        assertEquals(1, coverSampleSize(640, 640))
+        assertEquals(1, coverSampleSize(2048, 1200))
+        assertEquals(2, coverSampleSize(3000, 3000))
+        assertEquals(4, coverSampleSize(1000, 5000))
+        // The size of something that isn't a picture.
+        assertEquals(1, coverSampleSize(-1, -1))
+    }
+
+    @Test
     fun `the bar never goes past either end`() {
         check(1f, playing.fractionAt(900_000))
         check(0f, playing.copy(position = 0).fractionAt(0))
