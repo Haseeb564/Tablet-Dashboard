@@ -3,12 +3,17 @@ package io.github.haseeb564.dashboard
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.session.MediaController
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,21 +31,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -60,7 +73,7 @@ import java.time.format.DateTimeFormatter
 private val TileColor = Color(0xFF1C1C1E)
 private val TrackColor = Color(0xFF3A3A3C)
 private val Dim = Color(0xFF8E8E93)
-private val Dimmer = Color(0xFF48484A)
+private val Disabled = Color(0xFF48484A)
 private val Green = Color(0xFF30D158)
 private val Red = Color(0xFFFF453A)
 
@@ -69,11 +82,17 @@ fun DashboardScreen() {
     val now = rememberMinuteClock()
     val battery = rememberBatteryState()
     KeepScreenOnWhile(battery.pluggedIn)
-    Dashboard(now, battery, rememberWeatherState(), rememberCalendarState())
+    Dashboard(now, battery, rememberWeatherState(), rememberCalendarState(), rememberMusicState())
 }
 
 @Composable
-internal fun Dashboard(now: LocalDateTime, battery: BatteryState, weather: WeatherState, calendar: CalendarState) {
+internal fun Dashboard(
+    now: LocalDateTime,
+    battery: BatteryState,
+    weather: WeatherState,
+    calendar: CalendarState,
+    music: MusicState,
+) {
     // Move everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in).
     val shiftX = (now.minute % 5 - 2) * 3
     val shiftY = (now.minute / 5 % 3 - 1) * 3
@@ -89,13 +108,13 @@ internal fun Dashboard(now: LocalDateTime, battery: BatteryState, weather: Weath
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                 ClockPanel(now, Modifier.weight(3f).fillMaxHeight())
-                SidePanel(now, battery, weather, calendar, Modifier.weight(2f).fillMaxHeight())
+                SidePanel(now, battery, weather, calendar, music, Modifier.weight(2f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 // The width limits the clock here, so the tiles can have more of the height.
                 ClockPanel(now, Modifier.weight(2f).fillMaxWidth())
-                SidePanel(now, battery, weather, calendar, Modifier.weight(3f).fillMaxWidth())
+                SidePanel(now, battery, weather, calendar, music, Modifier.weight(3f).fillMaxWidth())
             }
         }
     }
@@ -144,6 +163,7 @@ private fun SidePanel(
     battery: BatteryState,
     weather: WeatherState,
     calendar: CalendarState,
+    music: MusicState,
     modifier: Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -151,7 +171,7 @@ private fun SidePanel(
         BatteryTile(battery, tile)
         WeatherTile(weather, tile)
         CalendarTile(calendar, now.toLocalDate(), tile)
-        PlaceholderTile("Music", tile)
+        MusicTile(music, tile)
     }
 }
 
@@ -351,27 +371,117 @@ private fun PermissionTile(permission: String, title: String, ask: String, modif
     }
 }
 
-private fun Context.openSettings(intent: Intent) {
-    try {
-        startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        // This tablet has no such settings page, so there is nowhere to send anyone.
+@Composable
+private fun MusicTile(state: MusicState, modifier: Modifier) {
+    val context = LocalContext.current
+    when (state) {
+        MusicState.Loading -> MessageTile("Music", "Loading…", modifier)
+        MusicState.NeedsAccess -> MessageTile("Music", "Tap, then turn on access for Dashboard", modifier) {
+            context.openMusicAccessSettings()
+        }
+        MusicState.Nothing -> MessageTile("Music", "Nothing playing", modifier)
+        is MusicState.Ready -> NowPlayingTile(state.track, state.controls, modifier)
     }
 }
+
+@Composable
+private fun NowPlayingTile(track: Track, controls: MediaController.TransportControls?, modifier: Modifier) {
+    Tile(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AlbumArt(track.art)
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(
+                    text = track.title,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = track.artist,
+                    color = Dim,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // The buttons are bigger than their icons, so shift them to line up with the text.
+                Row(Modifier.offset(x = (-12).dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MusicButton(R.drawable.ic_previous, "Previous", track.canGoBack) { controls?.skipToPrevious() }
+                    if (track.playing) {
+                        MusicButton(R.drawable.ic_pause, "Pause") { controls?.pause() }
+                    } else {
+                        MusicButton(R.drawable.ic_play, "Play") { controls?.play() }
+                    }
+                    MusicButton(R.drawable.ic_next, "Next", track.canSkip) { controls?.skipToNext() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumArt(art: Bitmap?) {
+    val shape = Modifier.size(88.dp).clip(RoundedCornerShape(12.dp)).background(TrackColor)
+    if (art != null) {
+        Image(
+            bitmap = remember(art) { art.asImageBitmap() },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = shape,
+        )
+    } else {
+        Box(shape, contentAlignment = Alignment.Center) { Text("♪", color = Dim, fontSize = 36.sp) }
+    }
+}
+
+@Composable
+private fun MusicButton(@DrawableRes icon: Int, name: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = name,
+            tint = if (enabled) Color.White else Disabled,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+/** Opens the switch for this app where Android allows it, or else the list of apps to find it in. */
+private fun Context.openMusicAccessSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val direct = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+            Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+            musicAccessComponent(this).flattenToString(),
+        )
+        if (openSettings(direct)) return
+    }
+    openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+}
+
+/** False if this tablet has no such settings page. */
+private fun Context.openSettings(intent: Intent): Boolean =
+    try {
+        startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
 
 @Composable
 private fun MessageTile(title: String, message: String, modifier: Modifier, onClick: (() -> Unit)? = null) {
     Tile(modifier, onClick) {
         Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Text(message, color = Dim, fontSize = 15.sp)
-    }
-}
-
-@Composable
-private fun PlaceholderTile(title: String, modifier: Modifier) {
-    Tile(modifier) {
-        Text(title, color = Dim, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-        Text("Coming next", color = Dimmer, fontSize = 15.sp)
     }
 }
 
@@ -389,6 +499,10 @@ private fun DashboardPreview() {
             next = CalendarEvent(
                 "Dentist", LocalDateTime.of(2026, 12, 21, 9, 0), LocalDateTime.of(2026, 12, 21, 10, 0), false, 0xFFFF9F0A.toInt(),
             ),
+        ),
+        music = MusicState.Ready(
+            Track("Song title", "Artist", art = null, playing = true, canGoBack = true, canSkip = true),
+            controls = null,
         ),
     )
 }
