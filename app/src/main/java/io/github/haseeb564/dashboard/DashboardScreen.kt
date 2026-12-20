@@ -7,8 +7,7 @@ import android.graphics.Bitmap
 import android.media.session.MediaController
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import android.text.format.DateFormat
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -55,14 +54,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +69,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 internal val TileColor = Color(0xFF1C1C1E)
 internal val TrackColor = Color(0xFF3A3A3C)
@@ -124,7 +119,7 @@ fun DashboardScreen(onClose: (() -> Unit)? = null) {
             )
         } else {
             Dashboard(
-                now, battery, weather, calendar, music, tiles, onClose,
+                now, battery, weather, calendar, music, settings, onClose,
                 // A screen saver can be used without unlocking the tablet, so only the app has settings.
                 onSettings = if (onClose == null) ({ showSettings = true }) else null,
             )
@@ -139,13 +134,15 @@ internal fun Dashboard(
     weather: WeatherState,
     calendar: CalendarState,
     music: MusicState,
-    tiles: List<TileKind> = TileKind.entries,
+    settings: Settings = Settings(),
     onClose: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
 ) {
     // Move everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in).
     val shiftX = (now.minute % 5 - 2) * 3
     val shiftY = (now.minute / 5 % 3 - 1) * 3
+    val tiles = settings.tiles
+    val hours24 = settings.hours.is24Hour(LocalContext.current)
     // As a screen saver, tapping the clock closes it.
     val clock = if (onClose == null) {
         Modifier
@@ -169,16 +166,16 @@ internal fun Dashboard(
         // Upright, the width limits the clock, so the tiles can have up to three fifths of the height.
         val tilesHeight = minOf((maxHeight - 32.dp) * 0.6f, (TileMaxHeight + TileGap) * tiles.size - TileGap)
         if (tiles.isEmpty()) {
-            ClockPanel(now, clock.fillMaxSize())
+            ClockPanel(now, settings, clock.fillMaxSize())
         } else if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                ClockPanel(now, clock.weight(3f).fillMaxHeight())
-                SidePanel(tiles, now, battery, weather, calendar, music, Modifier.weight(2f).fillMaxHeight())
+                ClockPanel(now, settings, clock.weight(3f).fillMaxHeight())
+                SidePanel(tiles, now, hours24, battery, weather, calendar, music, Modifier.weight(2f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
-                ClockPanel(now, clock.weight(1f).fillMaxWidth())
-                SidePanel(tiles, now, battery, weather, calendar, music, Modifier.height(tilesHeight).fillMaxWidth())
+                ClockPanel(now, settings, clock.weight(1f).fillMaxWidth())
+                SidePanel(tiles, now, hours24, battery, weather, calendar, music, Modifier.height(tilesHeight).fillMaxWidth())
             }
         }
         if (onSettings != null) {
@@ -189,46 +186,10 @@ internal fun Dashboard(
 }
 
 @Composable
-private fun ClockPanel(now: LocalDateTime, modifier: Modifier) {
-    val context = LocalContext.current
-    // Observable, so the date redraws in the new language if the tablet's language changes.
-    val locale = LocalLocale.current.platformLocale
-    val timePattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
-    val time = now.format(DateTimeFormatter.ofPattern(timePattern, locale))
-    // e.g. "Sunday, December 20", in whatever order the tablet's language puts it.
-    val datePattern = DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd")
-    val date = now.format(DateTimeFormatter.ofPattern(datePattern, locale))
-
-    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
-        // Size the time to fill its part of the screen, whatever the tablet.
-        val timeSize = with(LocalDensity.current) { minOf(maxWidth * 0.34f, maxHeight * 0.6f).toSp() }
-        Column {
-            Text(
-                text = time,
-                color = Color.White,
-                fontSize = timeSize,
-                lineHeight = timeSize,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-                // Equal-width digits, so the time doesn't shift sideways as it changes.
-                style = TextStyle(fontFeatureSettings = "tnum"),
-            )
-            Text(
-                text = date,
-                color = Dim,
-                fontSize = timeSize * 0.16f,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
 private fun SidePanel(
     tiles: List<TileKind>,
     now: LocalDateTime,
+    hours24: Boolean,
     battery: BatteryState,
     weather: WeatherState,
     calendar: CalendarState,
@@ -242,7 +203,7 @@ private fun SidePanel(
                 when (tile) {
                     TileKind.Battery -> BatteryTile(battery, size)
                     TileKind.Weather -> WeatherTile(weather, size)
-                    TileKind.Calendar -> CalendarTile(calendar, now.toLocalDate(), size)
+                    TileKind.Calendar -> CalendarTile(calendar, now.toLocalDate(), hours24, size)
                     TileKind.Music -> MusicTile(music, size)
                 }
             }
@@ -318,7 +279,7 @@ private fun WeatherTile(state: WeatherState, modifier: Modifier) {
             modifier = modifier,
         )
         WeatherState.NoLocation -> MessageTile("Can't find location", "Tap to check location settings", modifier) {
-            context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            context.open(Intent(AndroidSettings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
         WeatherState.NoConnection -> MessageTile("Weather", "No connection. Trying again…", modifier)
         is WeatherState.Ready -> WeatherNowTile(state.weather, modifier)
@@ -372,7 +333,7 @@ private fun WeatherNowTile(weather: Weather, modifier: Modifier) {
 }
 
 @Composable
-private fun CalendarTile(state: CalendarState, today: LocalDate, modifier: Modifier) {
+private fun CalendarTile(state: CalendarState, today: LocalDate, hours24: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     when (state) {
         CalendarState.Loading -> MessageTile("Calendar", "Loading…", modifier)
@@ -386,9 +347,9 @@ private fun CalendarTile(state: CalendarState, today: LocalDate, modifier: Modif
             MessageTile("Calendar", "Nothing coming up", modifier) { context.openCalendarApp() }
         } else {
             Tile(modifier, onClick = { context.openCalendarApp() }, onClickLabel = "Open your calendar") {
-                state.current?.let { EventRow(it, "Now · " + it.endText(context, today)) }
+                state.current?.let { EventRow(it, "Now · " + it.endText(context, today, hours24)) }
                 if (state.current != null && state.next != null) Spacer(Modifier.height(6.dp))
-                state.next?.let { EventRow(it, "Next · " + it.startText(context, today)) }
+                state.next?.let { EventRow(it, "Next · " + it.startText(context, today, hours24)) }
             }
         }
     }
@@ -441,7 +402,7 @@ private fun PermissionTile(permission: String, title: String, ask: String, modif
     if (blocked) {
         MessageTile("$title needs your permission", "Tap to allow it in settings", modifier) {
             val app = Uri.fromParts("package", context.packageName, null)
-            context.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+            context.open(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
         }
     } else {
         MessageTile(title, ask, modifier) { request.launch(permission) }
@@ -567,13 +528,13 @@ internal fun RoundButton(
 /** Opens the switch for this app where Android allows it, or else the list of apps to find it in. */
 private fun Context.openMusicAccessSettings() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val direct = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
-            Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+        val direct = Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+            AndroidSettings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
             musicAccessComponent(this).flattenToString(),
         )
         if (open(direct)) return
     }
-    open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    open(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 }
 
 private fun Context.openCalendarApp() {

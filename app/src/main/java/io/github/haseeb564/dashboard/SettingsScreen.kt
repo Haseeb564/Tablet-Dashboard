@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,7 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -59,7 +64,7 @@ import kotlin.math.roundToInt
 private val RowHeight = 64.dp
 
 /**
- * Which tiles show and in what order, and how night mode looks. Changes apply at once.
+ * How the clock looks, which tiles show and in what order, and night mode. Changes apply at once.
  *
  * While the brightness slider is held, [onTry] gets each brightness so the screen can show it.
  * [onTried] is called when it's let go.
@@ -71,63 +76,103 @@ internal fun SettingsScreen(
     onTried: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val settings = store.settings
-    val context = LocalContext.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(32.dp),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(Modifier.widthIn(max = 640.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(R.drawable.ic_back, "Back to the dashboard", Modifier.offset(x = (-12).dp), onClick = onClose)
-                Text("Settings", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-            }
-
-            Heading("Tiles", "Drag a tile by its handle to move it")
-            Card { TileRows(store) }
-
-            Heading("Night mode", "Dims the screen and turns it red")
-            Card {
-                val hasSensor = remember { hasLightSensor(context) }
-                SwitchRow(
-                    text = if (hasSensor) "When the room is dark" else "From 10 pm to 7 am",
-                    checked = settings.nightMode,
-                    onChange = { store.save(store.settings.copy(nightMode = it)) },
-                    modifier = Modifier.padding(start = 24.dp).height(RowHeight),
-                )
-                Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
-                    Text(
-                        text = "Brightness at night",
-                        color = if (settings.nightMode) Color.White else Dim,
-                        fontSize = 18.sp,
-                    )
-                    Text("Hold the slider to see how it looks", color = Dim, fontSize = 15.sp)
-                    val slider = rememberSliderState(settings.nightBrightness, 0, NightBrightnessRange)
-                    Slider(
-                        state = slider,
-                        onValueChange = {
-                            slider.value = it
-                            onTry(it)
-                        },
-                        onValueChangeFinished = onTried,
-                        enabled = settings.nightMode,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = TrackColor,
-                            disabledThumbColor = Disabled,
-                            disabledActiveTrackColor = Disabled,
-                            disabledInactiveTrackColor = TrackColor,
-                        ),
-                        modifier = Modifier.semantics { contentDescription = "Brightness at night" },
-                    )
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        val sideBySide = maxWidth > maxHeight
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = if (sideBySide) 1100.dp else 640.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RoundButton(R.drawable.ic_back, "Back to the dashboard", Modifier.offset(x = (-12).dp), onClick = onClose)
+                    Text("Settings", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (sideBySide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            ClockSettings(store)
+                            NightSettings(store, onTry, onTried)
+                        }
+                        Column(Modifier.weight(1f)) { TileSettings(store) }
+                    }
+                } else {
+                    ClockSettings(store)
+                    TileSettings(store)
+                    NightSettings(store, onTry, onTried)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ClockSettings(store: SettingsStore) {
+    Heading("Clock", "The calendar's times match the hours")
+    Card {
+        ChoiceRow(
+            text = "Style",
+            choices = mapOf(ClockStyle.Digital to "Digital", ClockStyle.Analogue to "Analogue"),
+            chosen = store.settings.clock,
+            onChoose = { store.save(store.settings.copy(clock = it)) },
+        )
+        ChoiceRow(
+            text = "Hours",
+            choices = mapOf(
+                HourFormat.Tablet to "Like the tablet",
+                HourFormat.TwentyFour to "24-hour",
+                HourFormat.AmPm to "AM/PM",
+            ),
+            chosen = store.settings.hours,
+            onChoose = { store.save(store.settings.copy(hours = it)) },
+        )
+    }
+}
+
+@Composable
+private fun TileSettings(store: SettingsStore) {
+    Heading("Tiles", "Drag a tile by its handle to move it")
+    Card { TileRows(store) }
+}
+
+@Composable
+private fun NightSettings(store: SettingsStore, onTry: (Float) -> Unit, onTried: () -> Unit) {
+    val settings = store.settings
+    val context = LocalContext.current
+    Heading("Night mode", "Dims the screen and turns it red")
+    Card {
+        val hasSensor = remember { hasLightSensor(context) }
+        SwitchRow(
+            text = if (hasSensor) "When the room is dark" else "From 10 pm to 7 am",
+            checked = settings.nightMode,
+            onChange = { store.save(store.settings.copy(nightMode = it)) },
+            modifier = Modifier.padding(start = 24.dp).height(RowHeight),
+        )
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)) {
+            Text(
+                text = "Brightness at night",
+                color = if (settings.nightMode) Color.White else Dim,
+                fontSize = 18.sp,
+            )
+            Text("Hold the slider to see how it looks", color = Dim, fontSize = 15.sp)
+            val slider = rememberSliderState(settings.nightBrightness, 0, NightBrightnessRange)
+            Slider(
+                state = slider,
+                onValueChange = {
+                    slider.value = it
+                    onTry(it)
+                },
+                onValueChangeFinished = onTried,
+                enabled = settings.nightMode,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = TrackColor,
+                    disabledThumbColor = Disabled,
+                    disabledActiveTrackColor = Disabled,
+                    disabledInactiveTrackColor = TrackColor,
+                ),
+                modifier = Modifier.semantics { contentDescription = "Brightness at night" },
+            )
         }
     }
 }
@@ -213,6 +258,33 @@ private fun TileRows(store: SettingsStore) {
                         )
                     },
                 )
+            }
+        }
+    }
+}
+
+/** One of a few choices, side by side, with the chosen one lit up. */
+@Composable
+private fun <T> ChoiceRow(text: String, choices: Map<T, String>, chosen: T, onChoose: (T) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(RowHeight).padding(start = 24.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Color.White, fontSize = 18.sp, modifier = Modifier.weight(1f))
+        Row(Modifier.selectableGroup().clip(CircleShape).background(TrackColor)) {
+            for ((choice, name) in choices) {
+                val isChosen = choice == chosen
+                Box(
+                    Modifier
+                        .height(48.dp)
+                        .clip(CircleShape)
+                        .background(if (isChosen) Color.White else Color.Transparent)
+                        .selectable(isChosen, role = Role.RadioButton, onClick = { onChoose(choice) })
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(name, color = if (isChosen) Color.Black else Color.White, fontSize = 15.sp, maxLines = 1)
+                }
             }
         }
     }

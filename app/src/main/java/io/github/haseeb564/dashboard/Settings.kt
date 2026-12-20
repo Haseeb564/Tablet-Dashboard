@@ -1,6 +1,7 @@
 package io.github.haseeb564.dashboard
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,8 @@ enum class TileKind { Battery, Weather, Calendar, Music }
 val NightBrightnessRange = 0.01f..0.25f
 
 data class Settings(
+    val clock: ClockStyle = ClockStyle.Digital,
+    val hours: HourFormat = HourFormat.Tablet,
     val nightMode: Boolean = true,
     val nightBrightness: Float = NightBrightnessRange.start,
     val order: List<TileKind> = TileKind.entries,
@@ -41,6 +44,8 @@ class SettingsStore(context: Context) {
     fun save(new: Settings) {
         settings = new
         saved.edit {
+            putString("clock_style", new.clock.name)
+            putString("hours", new.hours.name)
             putBoolean("night_mode", new.nightMode)
             putFloat("night_brightness", new.nightBrightness)
             putString("tile_order", new.order.joinToString(","))
@@ -51,12 +56,19 @@ class SettingsStore(context: Context) {
     private fun load(): Settings {
         val standard = Settings()
         return Settings(
+            clock = saved.choice("clock_style", standard.clock),
+            hours = saved.choice("hours", standard.hours),
             nightMode = saved.getBoolean("night_mode", standard.nightMode),
             nightBrightness = saved.getFloat("night_brightness", standard.nightBrightness).coerceIn(NightBrightnessRange),
             order = tileOrder(saved.getString("tile_order", null).orEmpty()),
             hidden = tilesNamed(saved.getString("hidden_tiles", null).orEmpty()).toSet(),
         )
     }
+}
+
+private inline fun <reified T : Enum<T>> SharedPreferences.choice(name: String, standard: T): T {
+    val saved = getString(name, null)
+    return enumValues<T>().find { it.name == saved } ?: standard
 }
 
 /** The saved order, with any tile it doesn't mention, such as one added in an update, at the end. */

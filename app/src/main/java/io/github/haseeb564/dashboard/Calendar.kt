@@ -33,6 +33,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 const val CALENDAR_PERMISSION = Manifest.permission.READ_CALENDAR
 
@@ -163,25 +164,25 @@ internal fun pickEvents(events: List<CalendarEvent>, now: LocalDateTime): Calend
     )
 
 /** When an upcoming event starts: "11:30", "tomorrow 09:00", "Thursday 09:00", "Thu, 14 Jan". */
-fun CalendarEvent.startText(context: Context, today: LocalDate): String =
+fun CalendarEvent.startText(context: Context, today: LocalDate, hours24: Boolean): String =
     if (allDay) {
         dayText(context, start.toLocalDate(), today) ?: "today"
     } else {
-        timeText(context, start, today)
+        timeText(context, start, today, hours24)
     }
 
 /** When the current event ends: "until 11:30", "until tomorrow 09:00", "all day". */
-fun CalendarEvent.endText(context: Context, today: LocalDate): String =
+fun CalendarEvent.endText(context: Context, today: LocalDate, hours24: Boolean): String =
     if (allDay) {
         // The end is the midnight after the last day.
         dayText(context, end.toLocalDate().minusDays(1), today)?.let { "until $it" } ?: "all day"
     } else {
-        "until " + timeText(context, end, today)
+        "until " + timeText(context, end, today, hours24)
     }
 
-private fun timeText(context: Context, at: LocalDateTime, today: LocalDate): String {
-    // Follows the tablet's 12 or 24-hour setting.
-    val time = DateUtils.formatDateTime(context, at.toMillis(), DateUtils.FORMAT_SHOW_TIME)
+private fun timeText(context: Context, at: LocalDateTime, today: LocalDate, hours24: Boolean): String {
+    val locale = context.resources.configuration.locales[0]
+    val time = at.format(DateTimeFormatter.ofPattern(if (hours24) "HH:mm" else "h:mm a", locale))
     return listOfNotNull(dayText(context, at.toLocalDate(), today), time).joinToString(" ")
 }
 

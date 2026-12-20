@@ -7,7 +7,7 @@ An always-on dashboard for Android tablets (Android 8 or newer). It shows the ti
 
 Open the folder in Android Studio, connect a tablet and press Run. Then tap each tile that asks for a permission. After that, tapping the calendar or music tile opens that app.
 
-The settings button in the top corner lets you turn tiles off, drag them into a different order, and change night mode.
+The settings button in the top corner lets you pick a digital or analogue clock, 24-hour or AM/PM time, turn tiles off, drag them into a different order, and change night mode.
 
 To have it start by itself while charging, pick **Dashboard** in the tablet's settings under Display > Screen saver. Tap the clock to close it. Some brands leave that setting out, but the app works full screen on any tablet.
 
