@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The settings button next to the screen saver opens the app, where permissions are granted. -->
+<dream xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="io.github.haseeb564.dashboard/.MainActivity" />

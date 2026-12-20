@@ -22,18 +22,19 @@ import androidx.core.text.util.LocalePreferences
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import org.json.JSONException
-import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
 
 /** Approximate location is plenty for weather, so the app never asks for the precise one. */
 const val WEATHER_PERMISSION = Manifest.permission.ACCESS_COARSE_LOCATION
@@ -92,20 +93,50 @@ fun rememberWeatherState(): WeatherState {
     return state
 }
 
+/** Where to get the weather for. Two decimals is about 1 km: no need to keep or send anything finer. */
+private class Place(val latitude: String, val longitude: String) {
+    constructor(location: Location) : this(
+        String.format(Locale.ROOT, "%.2f", location.latitude),
+        String.format(Locale.ROOT, "%.2f", location.longitude),
+    )
+}
+
+// Android may not say where the tablet is while the dashboard is a screen saver, so remember the
+// last place. The file stays on the tablet: this folder is left out of backups.
+private fun placeFile(context: Context) = File(context.noBackupFilesDir, "weather-place")
+
+private suspend fun rememberPlace(context: Context, place: Place) = withContext(Dispatchers.IO) {
+    try {
+        placeFile(context).writeText("${place.latitude},${place.longitude}")
+    } catch (_: IOException) {
+        // Storage is full. The weather still works, just not from a remembered place.
+    }
+}
+
+private suspend fun lastPlace(context: Context): Place? = withContext(Dispatchers.IO) {
+    try {
+        val (latitude, longitude) = placeFile(context).readText().split(",").takeIf { it.size == 2 } ?: return@withContext null
+        Place(latitude, longitude)
+    } catch (_: IOException) {
+        null
+    }
+}
+
 private suspend fun loadWeather(context: Context): WeatherState {
     if (ContextCompat.checkSelfPermission(context, WEATHER_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+        withContext(Dispatchers.IO) { placeFile(context).delete() }
         return WeatherState.NeedsPermission
     }
     latest?.let { if (it.age < REFRESH_AFTER) return WeatherState.Ready(it.weather) }
 
-    val location = findLocation(context)
-    val weather = location?.let { fetchWeather(it) }
+    val place = findLocation(context)?.let { Place(it) }?.also { rememberPlace(context, it) } ?: lastPlace(context)
+    val weather = place?.let { fetchWeather(it) }
     if (weather != null) latest = Fetched(weather, SystemClock.elapsedRealtime())
 
     val usable = latest?.takeIf { it.age < TOO_OLD_AFTER }
     return when {
         usable != null -> WeatherState.Ready(usable.weather)
-        location == null -> WeatherState.NoLocation
+        place == null -> WeatherState.NoLocation
         else -> WeatherState.NoConnection
     }
 }
@@ -145,11 +176,10 @@ private suspend fun LocationManager.currentLocation(provider: String): Location?
     }
 
 /** Weather from Open-Meteo, which needs no key or account. Null if it can't be reached. */
-private suspend fun fetchWeather(location: Location): Weather? = withContext(Dispatchers.IO) {
+private suspend fun fetchWeather(place: Place): Weather? = withContext(Dispatchers.IO) {
     val fahrenheit = LocalePreferences.getTemperatureUnit() == LocalePreferences.TemperatureUnit.FAHRENHEIT
     val url = "https://api.open-meteo.com/v1/forecast" +
-        // Two decimals is about 1 km: no need to send anything finer.
-        String.format(Locale.ROOT, "?latitude=%.2f&longitude=%.2f", location.latitude, location.longitude) +
+        "?latitude=${place.latitude}&longitude=${place.longitude}" +
         "&current=temperature_2m,weather_code,is_day" +
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
         "&temperature_unit=" + (if (fahrenheit) "fahrenheit" else "celsius") +

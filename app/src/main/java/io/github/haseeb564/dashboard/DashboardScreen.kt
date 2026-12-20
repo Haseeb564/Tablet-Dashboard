@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.annotation.DrawableRes
@@ -77,12 +78,18 @@ private val Disabled = Color(0xFF48484A)
 private val Green = Color(0xFF30D158)
 private val Red = Color(0xFFFF453A)
 
+/** The whole dashboard. As a screen saver, [onClose] closes it. */
 @Composable
-fun DashboardScreen() {
+fun DashboardScreen(onClose: (() -> Unit)? = null) {
     val now = rememberMinuteClock()
     val battery = rememberBatteryState()
-    KeepScreenOnWhile(battery.pluggedIn)
-    Dashboard(now, battery, rememberWeatherState(), rememberCalendarState(), rememberMusicState())
+    val night = rememberIsNight()
+    // Android already keeps the screen on for a screen saver.
+    if (onClose == null) KeepScreenOnWhile(battery.pluggedIn)
+    DimScreenAtNight(night)
+    NightLook(night) {
+        Dashboard(now, battery, rememberWeatherState(), rememberCalendarState(), rememberMusicState(), onClose)
+    }
 }
 
 @Composable
@@ -92,10 +99,22 @@ internal fun Dashboard(
     weather: WeatherState,
     calendar: CalendarState,
     music: MusicState,
+    onClose: (() -> Unit)? = null,
 ) {
     // Move everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in).
     val shiftX = (now.minute % 5 - 2) * 3
     val shiftY = (now.minute / 5 % 3 - 1) * 3
+    // As a screen saver, tapping the clock closes it.
+    val clock = if (onClose == null) {
+        Modifier
+    } else {
+        Modifier.clickable(
+            interactionSource = null,
+            indication = null,
+            onClickLabel = "Close the screen saver",
+            onClick = onClose,
+        )
+    }
 
     BoxWithConstraints(
         Modifier
@@ -107,13 +126,13 @@ internal fun Dashboard(
     ) {
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                ClockPanel(now, Modifier.weight(3f).fillMaxHeight())
+                ClockPanel(now, clock.weight(3f).fillMaxHeight())
                 SidePanel(now, battery, weather, calendar, music, Modifier.weight(2f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 // The width limits the clock here, so the tiles can have more of the height.
-                ClockPanel(now, Modifier.weight(2f).fillMaxWidth())
+                ClockPanel(now, clock.weight(2f).fillMaxWidth())
                 SidePanel(now, battery, weather, calendar, music, Modifier.weight(3f).fillMaxWidth())
             }
         }
@@ -355,6 +374,13 @@ private fun EventRow(event: CalendarEvent, time: String) {
 @Composable
 private fun PermissionTile(permission: String, title: String, ask: String, modifier: Modifier) {
     val context = LocalContext.current
+    if (LocalActivityResultRegistryOwner.current == null) {
+        // Android can't ask while this is a screen saver, so let the app do it.
+        MessageTile(title, "Tap to open the app and allow this", modifier) {
+            context.startActivity(Intent(context, MainActivity::class.java))
+        }
+        return
+    }
     val activity = LocalActivity.current
     var blocked by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(RequestPermission()) { granted ->

@@ -5,13 +5,17 @@ An always-on dashboard for Android tablets (Android 8 or newer). It shows the ti
 
 ## Running it
 
-Open the folder in Android Studio, connect a tablet and press Run.
+Open the folder in Android Studio, connect a tablet and press Run. Then tap each tile that asks for a permission.
+
+To have it start by itself while charging, pick **Dashboard** in the tablet's settings under Display > Screen saver. Tap the clock to close it. Some brands leave that setting out, but the app works full screen on any tablet.
+
+In a dark room, the dashboard turns dim red. Tablets without a light sensor do this from 10 pm to 7 am instead.
 
 ## Privacy
 
-The weather tile asks for approximate location only. The app rounds it to about 1 km and sends it to Open-Meteo to get the forecast. It isn't sent anywhere else.
+The weather tile asks for approximate location only. The app rounds it to about 1 km and sends it to Open-Meteo to get the forecast. It isn't sent anywhere else. The app also remembers the last rounded location on the tablet, so the weather works as a screen saver.
 
-The calendar tile reads the calendars synced to the tablet. Your events never leave it.
+The calendar tile reads the calendars synced to the tablet. Your events never leave it. As a screen saver, the dashboard can be seen without unlocking the tablet, including your events.
 
 The music tile needs notification access, because that is the only way Android lets an app control the music in another one. The app never reads your notifications, and asks Android not to send it any.
 
