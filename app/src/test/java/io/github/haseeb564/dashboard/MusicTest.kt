@@ -25,6 +25,13 @@ class MusicTest {
     }
 
     @Test
+    fun `song times read like a clock`() {
+        assertEquals("0:00", songTime(999))
+        assertEquals("3:05", songTime(185_000))
+        assertEquals("1:02:09", songTime(3_729_000))
+    }
+
+    @Test
     fun `the bar never goes past either end`() {
         check(1f, playing.fractionAt(900_000))
         check(0f, playing.copy(position = 0).fractionAt(0))

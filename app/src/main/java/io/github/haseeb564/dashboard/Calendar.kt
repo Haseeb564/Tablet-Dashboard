@@ -33,7 +33,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 
 const val CALENDAR_PERMISSION = Manifest.permission.READ_CALENDAR
 
@@ -181,8 +180,7 @@ fun CalendarEvent.endText(context: Context, today: LocalDate, hours24: Boolean):
     }
 
 private fun timeText(context: Context, at: LocalDateTime, today: LocalDate, hours24: Boolean): String {
-    val locale = context.resources.configuration.locales[0]
-    val time = at.format(DateTimeFormatter.ofPattern(if (hours24) "HH:mm" else "h:mm a", locale))
+    val time = at.clockText(hours24, context.resources.configuration.locales[0])
     return listOfNotNull(dayText(context, at.toLocalDate(), today), time).joinToString(" ")
 }
 

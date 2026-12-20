@@ -15,7 +15,7 @@ To build it yourself instead, open the folder in Android Studio, connect a table
 
 ## Using it
 
-Tapping the calendar or music tile opens that app.
+Tapping the calendar tile opens your calendar. Tapping the music tile shows the song full screen, with its cover, a bar to move through it and any extra buttons your music app offers, such as shuffle.
 
 The settings button in the top corner lets you pick a digital or analogue clock, 24-hour or AM/PM time, turn tiles off, drag them into a different order, put them on the left or right, and change night mode.
 

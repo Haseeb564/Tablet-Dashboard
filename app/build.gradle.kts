@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.haseeb564.dashboard"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.10"
+        versionCode = 11
+        versionName = "0.11"
     }
 
     buildTypes {

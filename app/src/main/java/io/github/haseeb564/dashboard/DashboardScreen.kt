@@ -14,6 +14,7 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -64,9 +68,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -83,13 +90,15 @@ private val TileGap = 16.dp
 // With only a few tiles, they stay this size rather than stretching to fill the space.
 private val TileMaxHeight = 220.dp
 
+private enum class Screen { Dashboard, Music, Settings }
+
 /** The whole dashboard. As a screen saver, [onClose] closes it. */
 @Composable
 fun DashboardScreen(onClose: (() -> Unit)? = null) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
     val settings = store.settings
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var screen by rememberSaveable { mutableStateOf(Screen.Dashboard) }
     // The night brightness being tried out in the settings.
     var trying by remember { mutableStateOf<Float?>(null) }
 
@@ -105,24 +114,51 @@ fun DashboardScreen(onClose: (() -> Unit)? = null) {
     // Android already keeps the screen on for a screen saver.
     if (onClose == null) KeepScreenOnWhile(battery.pluggedIn)
     DimScreenAtNight(night || trying != null, trying ?: settings.nightBrightness)
+
+    // The song on the full screen. Some apps have no song for a moment between two, so keep the last.
+    var song by remember { mutableStateOf<MusicState.Ready?>(null) }
+    LaunchedEffect(music) {
+        if (music is MusicState.Ready) {
+            song = music
+        } else if (screen == Screen.Music && music != MusicState.Loading) {
+            delay(3_000)
+            screen = Screen.Dashboard
+        }
+    }
+
+    // A screen saver has no back button.
+    if (onClose == null) BackHandler(enabled = screen != Screen.Dashboard) { screen = Screen.Dashboard }
     NightLook(night || trying != null) {
-        if (showSettings) {
-            BackHandler { showSettings = false }
-            SettingsScreen(
-                store,
-                onTry = { trying = it },
-                onTried = {
-                    trying?.let { store.save(store.settings.copy(nightBrightness = it)) }
-                    trying = null
-                },
-                onClose = { showSettings = false },
-            )
-        } else {
-            Dashboard(
-                now, battery, weather, calendar, music, settings, onClose,
-                // A screen saver can be used without unlocking the tablet, so only the app has settings.
-                onSettings = if (onClose == null) ({ showSettings = true }) else null,
-            )
+        Crossfade(screen, label = "screen") { shown ->
+            val playing = song
+            if (shown == Screen.Settings) {
+                SettingsScreen(
+                    store,
+                    onTry = { trying = it },
+                    onTried = {
+                        trying?.let { store.save(store.settings.copy(nightBrightness = it)) }
+                        trying = null
+                    },
+                    onClose = { screen = Screen.Dashboard },
+                )
+            } else if (shown == Screen.Music && playing != null) {
+                val player = playing.session?.packageName
+                PlayerScreen(
+                    now = now,
+                    hours24 = settings.hours.is24Hour(context),
+                    track = playing.track,
+                    session = playing.session,
+                    app = remember(player) { player?.let { musicApp(context, it) } },
+                    onClose = { screen = Screen.Dashboard },
+                )
+            } else {
+                Dashboard(
+                    now, battery, weather, calendar, music, settings, onClose,
+                    // A screen saver can be used without unlocking the tablet, so only the app has settings.
+                    onSettings = if (onClose == null) ({ screen = Screen.Settings }) else null,
+                    onMusic = { screen = Screen.Music },
+                )
+            }
         }
     }
 }
@@ -137,10 +173,8 @@ internal fun Dashboard(
     settings: Settings = Settings(),
     onClose: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
+    onMusic: (() -> Unit)? = null,
 ) {
-    // Move everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in).
-    val shiftX = (now.minute % 5 - 2) * 3
-    val shiftY = (now.minute / 5 % 3 - 1) * 3
     val tiles = settings.tiles
     val hours24 = settings.hours.is24Hour(LocalContext.current)
     // As a screen saver, tapping the clock closes it.
@@ -161,13 +195,13 @@ internal fun Dashboard(
             .background(Color.Black)
             .safeDrawingPadding()
             .padding(32.dp)
-            .offset(shiftX.dp, shiftY.dp),
+            .shiftEachMinute(now),
     ) {
         // Upright, the width limits the clock, so the tiles can have up to three fifths of the height.
         val tilesHeight = minOf((maxHeight - 32.dp) * 0.6f, (TileMaxHeight + TileGap) * tiles.size - TileGap)
         val landscape = maxWidth > maxHeight
         val sidePanel = @Composable { modifier: Modifier ->
-            SidePanel(tiles, now, hours24, battery, weather, calendar, music, modifier)
+            SidePanel(tiles, now, hours24, battery, weather, calendar, music, onMusic, modifier)
         }
         if (tiles.isEmpty()) {
             ClockPanel(now, settings, clock.fillMaxSize())
@@ -195,6 +229,10 @@ internal fun Dashboard(
     }
 }
 
+/** Moves everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in). */
+internal fun Modifier.shiftEachMinute(now: LocalDateTime): Modifier =
+    offset(((now.minute % 5 - 2) * 3).dp, ((now.minute / 5 % 3 - 1) * 3).dp)
+
 @Composable
 private fun SidePanel(
     tiles: List<TileKind>,
@@ -204,6 +242,7 @@ private fun SidePanel(
     weather: WeatherState,
     calendar: CalendarState,
     music: MusicState,
+    onMusic: (() -> Unit)?,
     modifier: Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(TileGap, Alignment.CenterVertically)) {
@@ -214,7 +253,7 @@ private fun SidePanel(
                     TileKind.Battery -> BatteryTile(battery, size)
                     TileKind.Weather -> WeatherTile(weather, size)
                     TileKind.Calendar -> CalendarTile(calendar, now.toLocalDate(), hours24, size)
-                    TileKind.Music -> MusicTile(music, size)
+                    TileKind.Music -> MusicTile(music, onMusic, size)
                 }
             }
         }
@@ -420,7 +459,7 @@ private fun PermissionTile(permission: String, title: String, ask: String, modif
 }
 
 @Composable
-private fun MusicTile(state: MusicState, modifier: Modifier) {
+private fun MusicTile(state: MusicState, onOpen: (() -> Unit)?, modifier: Modifier) {
     val context = LocalContext.current
     when (state) {
         MusicState.Loading -> MessageTile("Music", "Loading…", modifier)
@@ -435,18 +474,16 @@ private fun MusicTile(state: MusicState, modifier: Modifier) {
                 MessageTile("Nothing playing", "Tap to open ${app.name}", modifier) { context.open(app.intent) }
             }
         }
-        is MusicState.Ready -> NowPlayingTile(state.track, state.session, modifier)
+        is MusicState.Ready -> NowPlayingTile(state.track, state.session, onOpen, modifier)
     }
 }
 
 @Composable
-private fun NowPlayingTile(track: Track, session: MediaController?, modifier: Modifier) {
-    val context = LocalContext.current
+private fun NowPlayingTile(track: Track, session: MediaController?, onOpen: (() -> Unit)?, modifier: Modifier) {
     val controls = session?.transportControls
-    val app = remember(session?.packageName) { session?.launchIntent(context) }
-    Tile(modifier, onClick = app?.let { { context.open(it) } }, onClickLabel = "Open the music app") {
+    Tile(modifier, onClick = onOpen, onClickLabel = "Show full screen") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AlbumArt(track.art)
+            AlbumArt(track.art, RoundedCornerShape(12.dp), 36.sp, Modifier.size(88.dp))
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(
@@ -470,7 +507,7 @@ private fun NowPlayingTile(track: Track, session: MediaController?, modifier: Mo
                 Row(
                     Modifier
                         .offset(x = (-12).dp)
-                        // Just missing a button, or pressing a greyed-out one, shouldn't open the music app.
+                        // Just missing a button, or pressing a greyed-out one, shouldn't open the full screen.
                         .pointerInput(Unit) { detectTapGestures { } },
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -496,17 +533,17 @@ private fun ColumnScope.SongBar(progress: Progress) {
 }
 
 @Composable
-private fun AlbumArt(art: Bitmap?) {
-    val shape = Modifier.size(88.dp).clip(RoundedCornerShape(12.dp)).background(TrackColor)
+internal fun AlbumArt(art: Bitmap?, shape: Shape, noteSize: TextUnit, modifier: Modifier) {
+    val frame = modifier.clip(shape).background(TrackColor)
     if (art != null) {
         Image(
             bitmap = remember(art) { art.asImageBitmap() },
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = shape,
+            modifier = frame,
         )
     } else {
-        Box(shape, contentAlignment = Alignment.Center) { Text("♪", color = Dim, fontSize = 36.sp) }
+        Box(frame, contentAlignment = Alignment.Center) { Text("♪", color = Dim, fontSize = noteSize) }
     }
 }
 
@@ -515,22 +552,34 @@ internal fun RoundButton(
     @DrawableRes icon: Int,
     name: String,
     modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
+    enabled: Boolean = true,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+) = RoundButton(painterResource(icon), name, modifier, size, enabled, tint, onClick)
+
+@Composable
+internal fun RoundButton(
+    icon: Painter,
+    name: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
     enabled: Boolean = true,
     tint: Color = Color.White,
     onClick: () -> Unit,
 ) {
     Box(
         modifier
-            .size(48.dp)
+            .size(size)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(icon),
+            painter = icon,
             contentDescription = name,
             tint = if (enabled) tint else Disabled,
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(size * 0.58f),
         )
     }
 }
@@ -554,7 +603,7 @@ private fun Context.openCalendarApp() {
 }
 
 /** False if this tablet has no such app or settings page. */
-private fun Context.open(intent: Intent): Boolean =
+internal fun Context.open(intent: Intent): Boolean =
     try {
         startActivity(intent)
         true

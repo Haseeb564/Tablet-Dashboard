@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 // These names are saved on the tablet, so renaming one goes back to the standard choice.
 enum class ClockStyle { Digital, Analogue }
@@ -39,6 +40,10 @@ fun HourFormat.is24Hour(context: Context): Boolean = when (this) {
     HourFormat.TwentyFour -> true
     HourFormat.AmPm -> false
 }
+
+/** The time as text, such as "22:48" or "10:48 pm". */
+internal fun LocalDateTime.clockText(hours24: Boolean, locale: Locale): String =
+    format(DateTimeFormatter.ofPattern(if (hours24) "HH:mm" else "h:mm a", locale))
 
 /** The time and date, as big as fits. */
 @Composable
@@ -52,7 +57,7 @@ internal fun ClockPanel(now: LocalDateTime, settings: Settings, modifier: Modifi
     val date = now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd"), locale))
     when (settings.clock) {
         ClockStyle.Digital -> DigitalClock(time, amPm, date, modifier)
-        ClockStyle.Analogue -> AnalogueClock(now.toLocalTime(), listOfNotNull(time, amPm).joinToString(" "), date, modifier)
+        ClockStyle.Analogue -> AnalogueClock(now.toLocalTime(), now.clockText(hours24, locale), date, modifier)
     }
 }
 

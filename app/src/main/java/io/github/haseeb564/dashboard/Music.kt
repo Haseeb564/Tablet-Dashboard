@@ -46,6 +46,9 @@ data class Track(
     val canGoBack: Boolean,
     val canSkip: Boolean,
     val progress: Progress?,
+    val canSeek: Boolean = false,
+    /** Buttons the music app adds itself, such as shuffle. */
+    val extras: List<PlaybackState.CustomAction> = emptyList(),
 )
 
 /**
@@ -150,22 +153,20 @@ private fun pickMusic(sessions: List<MediaController>): MusicState {
     return ready.firstOrNull { it.track.playing } ?: ready.firstOrNull() ?: MusicState.Nothing
 }
 
-/** Opens the app that's playing. Null if it has no screen to open, such as music sent over Bluetooth. */
-fun MediaController.launchIntent(context: Context): Intent? =
-    context.packageManager.getLaunchIntentForPackage(packageName)
-
 data class MusicApp(val name: String, val intent: Intent)
+
+/** Null if it's not installed or has no screen to open, such as music sent over Bluetooth. */
+fun musicApp(context: Context, packageName: String): MusicApp? {
+    val apps = context.packageManager
+    val intent = apps.getLaunchIntentForPackage(packageName) ?: return null
+    return MusicApp(intent.resolveActivityInfo(apps, 0)?.loadLabel(apps)?.toString() ?: "your music app", intent)
+}
 
 /** The app to open when nothing is playing: the last one used, or else the tablet's own choice. */
 fun musicAppToOpen(context: Context): MusicApp? {
     val apps = context.packageManager
     val last = musicPreferences(context).getString(LAST_MUSIC_APP, null)
-    // Null if it has been uninstalled since.
-    val lastIntent = last?.let(apps::getLaunchIntentForPackage)
-    if (lastIntent != null) {
-        val name = lastIntent.resolveActivityInfo(apps, 0)?.loadLabel(apps)?.toString()
-        return MusicApp(name ?: "your music app", lastIntent)
-    }
+    last?.let { musicApp(context, it) }?.let { return it }
     val anyMusicApp = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return if (anyMusicApp.resolveActivity(apps) == null) null else MusicApp("your music app", anyMusicApp)
@@ -178,7 +179,7 @@ private fun musicPreferences(context: Context) = context.getSharedPreferences("m
 private fun saveLastMusicApp(context: Context, session: MediaController) {
     val saved = musicPreferences(context)
     val app = session.packageName
-    if (saved.getString(LAST_MUSIC_APP, null) == app || session.launchIntent(context) == null) return
+    if (saved.getString(LAST_MUSIC_APP, null) == app || musicApp(context, app) == null) return
     saved.edit { putString(LAST_MUSIC_APP, app) }
 }
 
@@ -202,6 +203,8 @@ private fun MediaController.track(): Track? {
         canGoBack = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
         canSkip = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
         progress = playback?.progressOf(song),
+        canSeek = actions and PlaybackState.ACTION_SEEK_TO != 0L,
+        extras = playback?.customActions.orEmpty(),
     )
 }
 
