@@ -1,7 +1,16 @@
 package io.github.haseeb564.dashboard
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,11 +40,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -47,11 +65,11 @@ fun DashboardScreen() {
     val now = rememberMinuteClock()
     val battery = rememberBatteryState()
     KeepScreenOnWhile(battery.pluggedIn)
-    Dashboard(now, battery)
+    Dashboard(now, battery, rememberWeatherState())
 }
 
 @Composable
-private fun Dashboard(now: LocalDateTime, battery: BatteryState) {
+private fun Dashboard(now: LocalDateTime, battery: BatteryState, weather: WeatherState) {
     // Move everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in).
     val shiftX = (now.minute % 5 - 2) * 3
     val shiftY = (now.minute / 5 % 3 - 1) * 3
@@ -67,12 +85,12 @@ private fun Dashboard(now: LocalDateTime, battery: BatteryState) {
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                 ClockPanel(now, Modifier.weight(3f).fillMaxHeight())
-                SidePanel(battery, Modifier.weight(2f).fillMaxHeight())
+                SidePanel(battery, weather, Modifier.weight(2f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 ClockPanel(now, Modifier.weight(1f).fillMaxWidth())
-                SidePanel(battery, Modifier.weight(1f).fillMaxWidth())
+                SidePanel(battery, weather, Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
@@ -116,22 +134,27 @@ private fun ClockPanel(now: LocalDateTime, modifier: Modifier) {
 }
 
 @Composable
-private fun SidePanel(battery: BatteryState, modifier: Modifier) {
+private fun SidePanel(battery: BatteryState, weather: WeatherState, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val tile = Modifier.fillMaxWidth().weight(1f)
         BatteryTile(battery, tile)
-        PlaceholderTile("Weather", tile)
+        WeatherTile(weather, tile)
         PlaceholderTile("Calendar", tile)
         PlaceholderTile("Music", tile)
     }
 }
 
 @Composable
-private fun Tile(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun Tile(
+    modifier: Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         modifier
             .clip(RoundedCornerShape(28.dp))
             .background(TileColor)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
         content = content,
@@ -183,6 +206,101 @@ private fun BatteryTile(battery: BatteryState, modifier: Modifier) {
 }
 
 @Composable
+private fun WeatherTile(state: WeatherState, modifier: Modifier) {
+    val context = LocalContext.current
+    when (state) {
+        WeatherState.Loading -> MessageTile("Weather", "Loading…", modifier)
+        WeatherState.NeedsPermission -> LocationPermissionTile(modifier)
+        WeatherState.NoLocation -> MessageTile("Can't find location", "Tap to check location settings", modifier) {
+            context.openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        }
+        WeatherState.NoConnection -> MessageTile("Weather", "No connection. Trying again…", modifier)
+        is WeatherState.Ready -> WeatherNowTile(state.weather, modifier)
+    }
+}
+
+@Composable
+private fun WeatherNowTile(weather: Weather, modifier: Modifier) {
+    Tile(modifier) {
+        Row {
+            Text(weather.icon, fontSize = 32.sp, modifier = Modifier.alignByBaseline())
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "${weather.temperature}°",
+                color = Color.White,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.alignByBaseline(),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = weather.description,
+                color = Dim,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alignByBaseline(),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        val rain = weather.rainChance?.let { "   💧 $it%" }.orEmpty()
+        Text(
+            text = "High ${weather.high}°   Low ${weather.low}°$rain",
+            color = Dim,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(6.dp))
+        // Open-Meteo is free to use as long as this link sits next to its data.
+        Text(
+            text = buildAnnotatedString {
+                withLink(LinkAnnotation.Url("https://open-meteo.com/")) { append("Weather data by Open-Meteo.com") }
+            },
+            color = Dim,
+            fontSize = 11.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Asks for approximate location when tapped, or leads to settings once Android stops asking. */
+@Composable
+private fun LocationPermissionTile(modifier: Modifier) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    var blocked by rememberSaveable { mutableStateOf(false) }
+    val request = rememberLauncherForActivityResult(RequestPermission()) { granted ->
+        blocked = !granted && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, WEATHER_PERMISSION)
+    }
+    if (blocked) {
+        MessageTile("Weather needs your location", "Tap to allow it in settings", modifier) {
+            val app = Uri.fromParts("package", context.packageName, null)
+            context.openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+        }
+    } else {
+        MessageTile("Weather", "Tap to allow approximate location", modifier) { request.launch(WEATHER_PERMISSION) }
+    }
+}
+
+private fun Context.openSettings(intent: Intent) {
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // This tablet has no such settings page, so there is nowhere to send anyone.
+    }
+}
+
+@Composable
+private fun MessageTile(title: String, message: String, modifier: Modifier, onClick: (() -> Unit)? = null) {
+    Tile(modifier, onClick) {
+        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        Text(message, color = Dim, fontSize = 15.sp)
+    }
+}
+
+@Composable
 private fun PlaceholderTile(title: String, modifier: Modifier) {
     Tile(modifier) {
         Text(title, color = Dim, fontSize = 18.sp, fontWeight = FontWeight.Medium)
@@ -196,5 +314,6 @@ private fun DashboardPreview() {
     Dashboard(
         now = LocalDateTime.of(2026, 12, 20, 10, 42),
         battery = BatteryState(76, charging = true, full = false, pluggedIn = true),
+        weather = WeatherState.Ready(Weather(24, high = 28, low = 19, rainChance = 20, code = 2, isDay = true)),
     )
 }
