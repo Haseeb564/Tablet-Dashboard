@@ -11,13 +11,13 @@ An always-on dashboard for Android tablets (Android 8 or newer). It shows the ti
 
 To update, install the newer APK over the old one. Your settings stay.
 
-To build it yourself instead, open the folder in Android Studio, connect a tablet and press Run.
+To build it yourself instead, open the folder in Android Studio, connect a tablet and press Run. That installs a separate app called Dashboard test.
 
 ## Using it
 
 Tapping the calendar or music tile opens that app.
 
-The settings button in the top corner lets you pick a digital or analogue clock, 24-hour or AM/PM time, turn tiles off, drag them into a different order, and change night mode.
+The settings button in the top corner lets you pick a digital or analogue clock, 24-hour or AM/PM time, turn tiles off, drag them into a different order, put them on the left or right, and change night mode.
 
 To have it start by itself while charging, pick **Dashboard** in the tablet's settings under Display > Screen saver. Tap the clock to close it. Some brands leave that setting out, but the app works full screen on any tablet.
 

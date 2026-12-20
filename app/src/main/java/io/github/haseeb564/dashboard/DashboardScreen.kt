@@ -165,22 +165,32 @@ internal fun Dashboard(
     ) {
         // Upright, the width limits the clock, so the tiles can have up to three fifths of the height.
         val tilesHeight = minOf((maxHeight - 32.dp) * 0.6f, (TileMaxHeight + TileGap) * tiles.size - TileGap)
+        val landscape = maxWidth > maxHeight
+        val sidePanel = @Composable { modifier: Modifier ->
+            SidePanel(tiles, now, hours24, battery, weather, calendar, music, modifier)
+        }
         if (tiles.isEmpty()) {
             ClockPanel(now, settings, clock.fillMaxSize())
-        } else if (maxWidth > maxHeight) {
+        } else if (landscape) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                if (settings.tilesOnLeft) sidePanel(Modifier.weight(2f).fillMaxHeight())
                 ClockPanel(now, settings, clock.weight(3f).fillMaxHeight())
-                SidePanel(tiles, now, hours24, battery, weather, calendar, music, Modifier.weight(2f).fillMaxHeight())
+                if (!settings.tilesOnLeft) sidePanel(Modifier.weight(2f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
                 ClockPanel(now, settings, clock.weight(1f).fillMaxWidth())
-                SidePanel(tiles, now, hours24, battery, weather, calendar, music, Modifier.height(tilesHeight).fillMaxWidth())
+                sidePanel(Modifier.height(tilesHeight).fillMaxWidth())
             }
         }
         if (onSettings != null) {
-            // The button is bigger than its icon, so shift it to line the icon up with the date.
-            RoundButton(R.drawable.ic_settings, "Settings", Modifier.offset((-10).dp, (-10).dp), tint = Faint, onClick = onSettings)
+            // In the clock's corner, clear of the tiles.
+            val onRight = landscape && settings.tilesOnLeft && tiles.isNotEmpty()
+            // The button is bigger than its icon, so shift it to line the icon up with everything else.
+            val place = Modifier
+                .align(if (onRight) Alignment.TopEnd else Alignment.TopStart)
+                .offset(if (onRight) 10.dp else (-10).dp, (-10).dp)
+            RoundButton(R.drawable.ic_settings, "Settings", place, tint = Faint, onClick = onSettings)
         }
     }
 }

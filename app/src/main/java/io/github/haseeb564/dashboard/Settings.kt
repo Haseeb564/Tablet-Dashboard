@@ -20,6 +20,7 @@ data class Settings(
     val nightBrightness: Float = NightBrightnessRange.start,
     val order: List<TileKind> = TileKind.entries,
     val hidden: Set<TileKind> = emptySet(),
+    val tilesOnLeft: Boolean = false,
 ) {
     /** The tiles to show, from top to bottom. */
     val tiles get() = order.filterNot(hidden::contains)
@@ -50,6 +51,7 @@ class SettingsStore(context: Context) {
             putFloat("night_brightness", new.nightBrightness)
             putString("tile_order", new.order.joinToString(","))
             putString("hidden_tiles", new.hidden.joinToString(","))
+            putBoolean("tiles_on_left", new.tilesOnLeft)
         }
     }
 
@@ -62,6 +64,7 @@ class SettingsStore(context: Context) {
             nightBrightness = saved.getFloat("night_brightness", standard.nightBrightness).coerceIn(NightBrightnessRange),
             order = tileOrder(saved.getString("tile_order", null).orEmpty()),
             hidden = tilesNamed(saved.getString("hidden_tiles", null).orEmpty()).toSet(),
+            tilesOnLeft = saved.getBoolean("tiles_on_left", standard.tilesOnLeft),
         )
     }
 }

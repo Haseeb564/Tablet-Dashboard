@@ -131,7 +131,15 @@ private fun ClockSettings(store: SettingsStore) {
 @Composable
 private fun TileSettings(store: SettingsStore) {
     Heading("Tiles", "Drag a tile by its handle to move it")
-    Card { TileRows(store) }
+    Card {
+        ChoiceRow(
+            text = "Side in landscape",
+            choices = mapOf(true to "Left", false to "Right"),
+            chosen = store.settings.tilesOnLeft,
+            onChoose = { store.save(store.settings.copy(tilesOnLeft = it)) },
+        )
+        TileRows(store)
+    }
 }
 
 @Composable

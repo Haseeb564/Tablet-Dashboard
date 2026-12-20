@@ -16,11 +16,15 @@ android {
         applicationId = "io.github.haseeb564.dashboard"
         minSdk = 26
         targetSdk = 37
-        versionCode = 9
-        versionName = "0.9"
+        versionCode = 10
+        versionName = "0.10"
     }
 
     buildTypes {
+        debug {
+            // A separate app, so trying out changes leaves the installed release alone.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
         }
