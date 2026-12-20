@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -255,9 +257,10 @@ private fun WeatherNowTile(weather: Weather, modifier: Modifier) {
         // Open-Meteo is free to use as long as this link sits next to its data.
         Text(
             text = buildAnnotatedString {
-                withLink(LinkAnnotation.Url("https://open-meteo.com/")) { append("Weather data by Open-Meteo.com") }
+                // Without its own style, the link would be the theme's purple, which is hard to read here.
+                val style = TextLinkStyles(SpanStyle(color = Dim))
+                withLink(LinkAnnotation.Url("https://open-meteo.com/", style)) { append("Weather data by Open-Meteo.com") }
             },
-            color = Dim,
             fontSize = 11.sp,
             maxLines = 1,
         )
