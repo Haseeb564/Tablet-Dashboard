@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -33,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val TileColor = Color(0xFF1C1C1E)
 private val TrackColor = Color(0xFF3A3A3C)
@@ -81,7 +81,8 @@ private fun Dashboard(now: LocalDateTime, battery: BatteryState) {
 @Composable
 private fun ClockPanel(now: LocalDateTime, modifier: Modifier) {
     val context = LocalContext.current
-    val locale = Locale.getDefault()
+    // Observable, so the date redraws in the new language if the tablet's language changes.
+    val locale = LocalLocale.current.platformLocale
     val timePattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
     val time = now.format(DateTimeFormatter.ofPattern(timePattern, locale))
     // e.g. "Sunday, December 20", in whatever order the tablet's language puts it.
