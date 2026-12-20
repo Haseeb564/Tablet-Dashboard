@@ -46,8 +46,6 @@ private const val BRIGHT_ABOVE = 10f
 private const val DARK_FOR = 10_000L
 private const val BRIGHT_FOR = 2_000L
 
-private const val NIGHT_BRIGHTNESS = 0.01f
-
 /** Whether the room is dark, or on tablets with no light sensor, whether it's late. */
 @Composable
 fun rememberIsNight(): Boolean {
@@ -126,15 +124,18 @@ private fun nightColors(amount: Float): ColorMatrix {
     )
 }
 
-/** Turns the screen right down at night. By day, Android goes back to choosing the brightness. */
+fun hasLightSensor(context: Context): Boolean =
+    context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_LIGHT) != null
+
+/** Turns the screen down to [brightness] at night. By day, Android goes back to choosing it. */
 @Composable
-fun DimScreenAtNight(night: Boolean) {
+fun DimScreenAtNight(night: Boolean, brightness: Float) {
     val window = LocalActivity.current?.window ?: (LocalContext.current as? DreamService)?.window
-    DisposableEffect(window, night) {
-        fun setBrightness(brightness: Float) {
-            window?.let { it.attributes = it.attributes.apply { screenBrightness = brightness } }
+    DisposableEffect(window, night, brightness) {
+        fun setBrightness(level: Float) {
+            window?.let { it.attributes = it.attributes.apply { screenBrightness = level } }
         }
-        setBrightness(if (night) NIGHT_BRIGHTNESS else BRIGHTNESS_OVERRIDE_NONE)
+        setBrightness(if (night) brightness else BRIGHTNESS_OVERRIDE_NONE)
         onDispose { setBrightness(BRIGHTNESS_OVERRIDE_NONE) }
     }
 }

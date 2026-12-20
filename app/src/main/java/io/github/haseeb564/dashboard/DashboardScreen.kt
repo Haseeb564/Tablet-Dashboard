@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -41,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,24 +75,60 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-private val TileColor = Color(0xFF1C1C1E)
-private val TrackColor = Color(0xFF3A3A3C)
-private val Dim = Color(0xFF8E8E93)
-private val Disabled = Color(0xFF48484A)
-private val Green = Color(0xFF30D158)
+internal val TileColor = Color(0xFF1C1C1E)
+internal val TrackColor = Color(0xFF3A3A3C)
+internal val Dim = Color(0xFF8E8E93)
+internal val Disabled = Color(0xFF48484A)
+internal val Green = Color(0xFF30D158)
+private val Faint = Color(0xFF636366)
 private val Red = Color(0xFFFF453A)
+
+private val TileGap = 16.dp
+
+// With only a few tiles, they stay this size rather than stretching to fill the space.
+private val TileMaxHeight = 220.dp
 
 /** The whole dashboard. As a screen saver, [onClose] closes it. */
 @Composable
 fun DashboardScreen(onClose: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    val store = remember { SettingsStore(context) }
+    val settings = store.settings
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    // The night brightness being tried out in the settings.
+    var trying by remember { mutableStateOf<Float?>(null) }
+
     val now = rememberMinuteClock()
     val battery = rememberBatteryState()
-    val night = rememberIsNight()
+    // Tiles that are turned off don't look anything up, so without the weather, nothing is sent.
+    val tiles = settings.tiles
+    val weather = if (TileKind.Weather in tiles) rememberWeatherState() else WeatherState.Loading
+    val calendar = if (TileKind.Calendar in tiles) rememberCalendarState() else CalendarState.Loading
+    val music = if (TileKind.Music in tiles) rememberMusicState() else MusicState.Loading
+    val night = if (settings.nightMode) rememberIsNight() else false
+
     // Android already keeps the screen on for a screen saver.
     if (onClose == null) KeepScreenOnWhile(battery.pluggedIn)
-    DimScreenAtNight(night)
-    NightLook(night) {
-        Dashboard(now, battery, rememberWeatherState(), rememberCalendarState(), rememberMusicState(), onClose)
+    DimScreenAtNight(night || trying != null, trying ?: settings.nightBrightness)
+    NightLook(night || trying != null) {
+        if (showSettings) {
+            BackHandler { showSettings = false }
+            SettingsScreen(
+                store,
+                onTry = { trying = it },
+                onTried = {
+                    trying?.let { store.save(store.settings.copy(nightBrightness = it)) }
+                    trying = null
+                },
+                onClose = { showSettings = false },
+            )
+        } else {
+            Dashboard(
+                now, battery, weather, calendar, music, tiles, onClose,
+                // A screen saver can be used without unlocking the tablet, so only the app has settings.
+                onSettings = if (onClose == null) ({ showSettings = true }) else null,
+            )
+        }
     }
 }
 
@@ -101,7 +139,9 @@ internal fun Dashboard(
     weather: WeatherState,
     calendar: CalendarState,
     music: MusicState,
+    tiles: List<TileKind> = TileKind.entries,
     onClose: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
 ) {
     // Move everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in).
     val shiftX = (now.minute % 5 - 2) * 3
@@ -126,17 +166,24 @@ internal fun Dashboard(
             .padding(32.dp)
             .offset(shiftX.dp, shiftY.dp),
     ) {
-        if (maxWidth > maxHeight) {
+        // Upright, the width limits the clock, so the tiles can have up to three fifths of the height.
+        val tilesHeight = minOf((maxHeight - 32.dp) * 0.6f, (TileMaxHeight + TileGap) * tiles.size - TileGap)
+        if (tiles.isEmpty()) {
+            ClockPanel(now, clock.fillMaxSize())
+        } else if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                 ClockPanel(now, clock.weight(3f).fillMaxHeight())
-                SidePanel(now, battery, weather, calendar, music, Modifier.weight(2f).fillMaxHeight())
+                SidePanel(tiles, now, battery, weather, calendar, music, Modifier.weight(2f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
-                // The width limits the clock here, so the tiles can have more of the height.
-                ClockPanel(now, clock.weight(2f).fillMaxWidth())
-                SidePanel(now, battery, weather, calendar, music, Modifier.weight(3f).fillMaxWidth())
+                ClockPanel(now, clock.weight(1f).fillMaxWidth())
+                SidePanel(tiles, now, battery, weather, calendar, music, Modifier.height(tilesHeight).fillMaxWidth())
             }
+        }
+        if (onSettings != null) {
+            // The button is bigger than its icon, so shift it to line the icon up with the date.
+            RoundButton(R.drawable.ic_settings, "Settings", Modifier.offset((-10).dp, (-10).dp), tint = Faint, onClick = onSettings)
         }
     }
 }
@@ -180,6 +227,7 @@ private fun ClockPanel(now: LocalDateTime, modifier: Modifier) {
 
 @Composable
 private fun SidePanel(
+    tiles: List<TileKind>,
     now: LocalDateTime,
     battery: BatteryState,
     weather: WeatherState,
@@ -187,12 +235,18 @@ private fun SidePanel(
     music: MusicState,
     modifier: Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        val tile = Modifier.fillMaxWidth().weight(1f)
-        BatteryTile(battery, tile)
-        WeatherTile(weather, tile)
-        CalendarTile(calendar, now.toLocalDate(), tile)
-        MusicTile(music, tile)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(TileGap, Alignment.CenterVertically)) {
+        val size = Modifier.fillMaxWidth().weight(1f, fill = false).height(TileMaxHeight)
+        for (tile in tiles) {
+            key(tile) {
+                when (tile) {
+                    TileKind.Battery -> BatteryTile(battery, size)
+                    TileKind.Weather -> WeatherTile(weather, size)
+                    TileKind.Calendar -> CalendarTile(calendar, now.toLocalDate(), size)
+                    TileKind.Music -> MusicTile(music, size)
+                }
+            }
+        }
     }
 }
 
@@ -449,13 +503,13 @@ private fun NowPlayingTile(track: Track, session: MediaController?, modifier: Mo
                         .pointerInput(Unit) { detectTapGestures { } },
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    MusicButton(R.drawable.ic_previous, "Previous", track.canGoBack) { controls?.skipToPrevious() }
+                    RoundButton(R.drawable.ic_previous, "Previous", enabled = track.canGoBack) { controls?.skipToPrevious() }
                     if (track.playing) {
-                        MusicButton(R.drawable.ic_pause, "Pause") { controls?.pause() }
+                        RoundButton(R.drawable.ic_pause, "Pause") { controls?.pause() }
                     } else {
-                        MusicButton(R.drawable.ic_play, "Play") { controls?.play() }
+                        RoundButton(R.drawable.ic_play, "Play") { controls?.play() }
                     }
-                    MusicButton(R.drawable.ic_next, "Next", track.canSkip) { controls?.skipToNext() }
+                    RoundButton(R.drawable.ic_next, "Next", enabled = track.canSkip) { controls?.skipToNext() }
                 }
             }
         }
@@ -486,9 +540,16 @@ private fun AlbumArt(art: Bitmap?) {
 }
 
 @Composable
-private fun MusicButton(@DrawableRes icon: Int, name: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun RoundButton(
+    @DrawableRes icon: Int,
+    name: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier
+        modifier
             .size(48.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
@@ -497,7 +558,7 @@ private fun MusicButton(@DrawableRes icon: Int, name: String, enabled: Boolean =
         Icon(
             painter = painterResource(icon),
             contentDescription = name,
-            tint = if (enabled) Color.White else Disabled,
+            tint = if (enabled) tint else Disabled,
             modifier = Modifier.size(28.dp),
         )
     }
