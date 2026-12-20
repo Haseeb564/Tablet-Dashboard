@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -52,6 +53,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -67,11 +69,11 @@ fun DashboardScreen() {
     val now = rememberMinuteClock()
     val battery = rememberBatteryState()
     KeepScreenOnWhile(battery.pluggedIn)
-    Dashboard(now, battery, rememberWeatherState())
+    Dashboard(now, battery, rememberWeatherState(), rememberCalendarState())
 }
 
 @Composable
-private fun Dashboard(now: LocalDateTime, battery: BatteryState, weather: WeatherState) {
+internal fun Dashboard(now: LocalDateTime, battery: BatteryState, weather: WeatherState, calendar: CalendarState) {
     // Move everything a few pixels each minute so nothing sits on the same pixels for hours (burn-in).
     val shiftX = (now.minute % 5 - 2) * 3
     val shiftY = (now.minute / 5 % 3 - 1) * 3
@@ -87,12 +89,13 @@ private fun Dashboard(now: LocalDateTime, battery: BatteryState, weather: Weathe
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                 ClockPanel(now, Modifier.weight(3f).fillMaxHeight())
-                SidePanel(battery, weather, Modifier.weight(2f).fillMaxHeight())
+                SidePanel(now, battery, weather, calendar, Modifier.weight(2f).fillMaxHeight())
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(32.dp)) {
-                ClockPanel(now, Modifier.weight(1f).fillMaxWidth())
-                SidePanel(battery, weather, Modifier.weight(1f).fillMaxWidth())
+                // The width limits the clock here, so the tiles can have more of the height.
+                ClockPanel(now, Modifier.weight(2f).fillMaxWidth())
+                SidePanel(now, battery, weather, calendar, Modifier.weight(3f).fillMaxWidth())
             }
         }
     }
@@ -136,12 +139,18 @@ private fun ClockPanel(now: LocalDateTime, modifier: Modifier) {
 }
 
 @Composable
-private fun SidePanel(battery: BatteryState, weather: WeatherState, modifier: Modifier) {
+private fun SidePanel(
+    now: LocalDateTime,
+    battery: BatteryState,
+    weather: WeatherState,
+    calendar: CalendarState,
+    modifier: Modifier,
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val tile = Modifier.fillMaxWidth().weight(1f)
         BatteryTile(battery, tile)
         WeatherTile(weather, tile)
-        PlaceholderTile("Calendar", tile)
+        CalendarTile(calendar, now.toLocalDate(), tile)
         PlaceholderTile("Music", tile)
     }
 }
@@ -212,7 +221,12 @@ private fun WeatherTile(state: WeatherState, modifier: Modifier) {
     val context = LocalContext.current
     when (state) {
         WeatherState.Loading -> MessageTile("Weather", "Loading…", modifier)
-        WeatherState.NeedsPermission -> LocationPermissionTile(modifier)
+        WeatherState.NeedsPermission -> PermissionTile(
+            permission = WEATHER_PERMISSION,
+            title = "Weather",
+            ask = "Tap to allow approximate location",
+            modifier = modifier,
+        )
         WeatherState.NoLocation -> MessageTile("Can't find location", "Tap to check location settings", modifier) {
             context.openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
@@ -267,23 +281,73 @@ private fun WeatherNowTile(weather: Weather, modifier: Modifier) {
     }
 }
 
-/** Asks for approximate location when tapped, or leads to settings once Android stops asking. */
 @Composable
-private fun LocationPermissionTile(modifier: Modifier) {
+private fun CalendarTile(state: CalendarState, today: LocalDate, modifier: Modifier) {
+    when (state) {
+        CalendarState.Loading -> MessageTile("Calendar", "Loading…", modifier)
+        CalendarState.NeedsPermission -> PermissionTile(
+            permission = CALENDAR_PERMISSION,
+            title = "Calendar",
+            ask = "Tap to show your events",
+            modifier = modifier,
+        )
+        is CalendarState.Ready -> if (state.current == null && state.next == null) {
+            MessageTile("Calendar", "Nothing coming up", modifier)
+        } else {
+            val context = LocalContext.current
+            Tile(modifier) {
+                state.current?.let { EventRow(it, "Now · " + it.endText(context, today)) }
+                if (state.current != null && state.next != null) Spacer(Modifier.height(6.dp))
+                state.next?.let { EventRow(it, "Next · " + it.startText(context, today)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventRow(event: CalendarEvent, time: String) {
+    Row(Modifier.height(IntrinsicSize.Min)) {
+        // The event's colour from the calendar app. Some are stored see-through, so make it solid.
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color(event.color).copy(alpha = 1f)),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                text = event.title,
+                color = Color.White,
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(time, color = Dim, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Asks for a permission when tapped, or leads to settings once Android stops asking. */
+@Composable
+private fun PermissionTile(permission: String, title: String, ask: String, modifier: Modifier) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     var blocked by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         blocked = !granted && activity != null &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(activity, WEATHER_PERMISSION)
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
     }
     if (blocked) {
-        MessageTile("Weather needs your location", "Tap to allow it in settings", modifier) {
+        MessageTile("$title needs your permission", "Tap to allow it in settings", modifier) {
             val app = Uri.fromParts("package", context.packageName, null)
             context.openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
         }
     } else {
-        MessageTile("Weather", "Tap to allow approximate location", modifier) { request.launch(WEATHER_PERMISSION) }
+        MessageTile(title, ask, modifier) { request.launch(permission) }
     }
 }
 
@@ -318,5 +382,13 @@ private fun DashboardPreview() {
         now = LocalDateTime.of(2026, 12, 20, 10, 42),
         battery = BatteryState(76, charging = true, full = false, pluggedIn = true),
         weather = WeatherState.Ready(Weather(24, high = 28, low = 19, rainChance = 20, code = 2, isDay = true)),
+        calendar = CalendarState.Ready(
+            current = CalendarEvent(
+                "Team meeting", LocalDateTime.of(2026, 12, 20, 10, 30), LocalDateTime.of(2026, 12, 20, 11, 30), false, 0xFF0A84FF.toInt(),
+            ),
+            next = CalendarEvent(
+                "Dentist", LocalDateTime.of(2026, 12, 21, 9, 0), LocalDateTime.of(2026, 12, 21, 10, 0), false, 0xFFFF9F0A.toInt(),
+            ),
+        ),
     )
 }

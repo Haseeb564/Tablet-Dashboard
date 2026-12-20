@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.haseeb564.dashboard"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     buildTypes {
@@ -41,4 +41,6 @@ dependencies {
 
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.20.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
