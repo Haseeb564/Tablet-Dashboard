@@ -8,19 +8,23 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
@@ -41,7 +45,18 @@ data class Track(
     val playing: Boolean,
     val canGoBack: Boolean,
     val canSkip: Boolean,
+    val progress: Progress?,
 )
+
+/**
+ * How far into the song it was at [measuredAt], in milliseconds. Music apps only report this when
+ * something changes, so in between it's worked out from the [speed], which is 0 while paused.
+ */
+data class Progress(val position: Long, val measuredAt: Long, val speed: Float, val duration: Long) {
+    /** From 0 at the start of the song to 1 at the end. [now] and [measuredAt] count from when the tablet started. */
+    fun fractionAt(now: Long): Float =
+        ((position + (now - measuredAt) * speed) / duration).coerceIn(0f, 1f)
+}
 
 sealed interface MusicState {
     data object Loading : MusicState
@@ -64,7 +79,10 @@ fun rememberMusicState(): MusicState {
                 return@repeatOnLifecycle
             }
             try {
-                musicChanges(context).collect { state = it }
+                musicChanges(context).collect {
+                    state = it
+                    if (it is MusicState.Ready) it.session?.let { session -> saveLastMusicApp(context, session) }
+                }
             } catch (_: SecurityException) {
                 // Access was taken away between the check above and here.
                 state = MusicState.NeedsAccess
@@ -72,6 +90,23 @@ fun rememberMusicState(): MusicState {
         }
     }
     return state
+}
+
+/** How far the song is, from 0 to 1, moving along each second while it plays. */
+@Composable
+fun rememberSongFraction(progress: Progress): Float {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var now by remember(progress) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(progress, lifecycleOwner) {
+        if (progress.speed == 0f) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                now = SystemClock.elapsedRealtime()
+                delay(1000)
+            }
+        }
+    }
+    return progress.fractionAt(now)
 }
 
 /** Emits the current music, then again whenever a song, its state or the playing app changes. */
@@ -119,6 +154,34 @@ private fun pickMusic(sessions: List<MediaController>): MusicState {
 fun MediaController.launchIntent(context: Context): Intent? =
     context.packageManager.getLaunchIntentForPackage(packageName)
 
+data class MusicApp(val name: String, val intent: Intent)
+
+/** The app to open when nothing is playing: the last one used, or else the tablet's own choice. */
+fun musicAppToOpen(context: Context): MusicApp? {
+    val apps = context.packageManager
+    val last = musicPreferences(context).getString(LAST_MUSIC_APP, null)
+    // Null if it has been uninstalled since.
+    val lastIntent = last?.let(apps::getLaunchIntentForPackage)
+    if (lastIntent != null) {
+        val name = lastIntent.resolveActivityInfo(apps, 0)?.loadLabel(apps)?.toString()
+        return MusicApp(name ?: "your music app", lastIntent)
+    }
+    val anyMusicApp = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return if (anyMusicApp.resolveActivity(apps) == null) null else MusicApp("your music app", anyMusicApp)
+}
+
+private const val LAST_MUSIC_APP = "last_app"
+
+private fun musicPreferences(context: Context) = context.getSharedPreferences("music", Context.MODE_PRIVATE)
+
+private fun saveLastMusicApp(context: Context, session: MediaController) {
+    val saved = musicPreferences(context)
+    val app = session.packageName
+    if (saved.getString(LAST_MUSIC_APP, null) == app || session.launchIntent(context) == null) return
+    saved.edit { putString(LAST_MUSIC_APP, app) }
+}
+
 /** Null for sessions with no song to show, such as phone calls. */
 private fun MediaController.track(): Track? {
     val song = metadata ?: return null
@@ -138,5 +201,14 @@ private fun MediaController.track(): Track? {
         playing = playback?.state == PlaybackState.STATE_PLAYING || playback?.state == PlaybackState.STATE_BUFFERING,
         canGoBack = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
         canSkip = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
+        progress = playback?.progressOf(song),
     )
+}
+
+/** Null when the length or place isn't known, such as for live radio. */
+private fun PlaybackState.progressOf(song: MediaMetadata): Progress? {
+    val duration = song.getLong(MediaMetadata.METADATA_KEY_DURATION)
+    if (duration <= 0 || position < 0) return null
+    val moving = state == PlaybackState.STATE_PLAYING && lastPositionUpdateTime > 0
+    return Progress(position, lastPositionUpdateTime, if (moving) playbackSpeed else 0f, duration)
 }

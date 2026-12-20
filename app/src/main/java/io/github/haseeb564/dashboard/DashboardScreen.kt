@@ -240,21 +240,15 @@ private fun BatteryTile(battery: BatteryState, modifier: Modifier) {
             Text(status, color = Dim, fontSize = 18.sp, modifier = Modifier.alignByBaseline())
         }
         Spacer(Modifier.height(10.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(TrackColor),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(battery.percent / 100f)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(barColor),
-            )
-        }
+        Bar(battery.percent / 100f, barColor, Modifier.height(8.dp))
+    }
+}
+
+/** A rounded bar, filled from the left up to [fraction]. */
+@Composable
+private fun Bar(fraction: Float, color: Color, modifier: Modifier) {
+    Box(modifier.fillMaxWidth().clip(CircleShape).background(TrackColor)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).clip(CircleShape).background(color))
     }
 }
 
@@ -408,7 +402,14 @@ private fun MusicTile(state: MusicState, modifier: Modifier) {
         MusicState.NeedsAccess -> MessageTile("Music", "Tap, then turn on access for Dashboard", modifier) {
             context.openMusicAccessSettings()
         }
-        MusicState.Nothing -> MessageTile("Music", "Nothing playing", modifier)
+        MusicState.Nothing -> {
+            val app = remember { musicAppToOpen(context) }
+            if (app == null) {
+                MessageTile("Music", "Nothing playing", modifier)
+            } else {
+                MessageTile("Nothing playing", "Tap to open ${app.name}", modifier) { context.open(app.intent) }
+            }
+        }
         is MusicState.Ready -> NowPlayingTile(state.track, state.session, modifier)
     }
 }
@@ -458,7 +459,15 @@ private fun NowPlayingTile(track: Track, session: MediaController?, modifier: Mo
                 }
             }
         }
+        track.progress?.let { SongBar(it) }
     }
+}
+
+@Composable
+private fun ColumnScope.SongBar(progress: Progress) {
+    // The weight lets this gap shrink on small tablets, so the bar still fits.
+    Spacer(Modifier.weight(1f, fill = false).height(10.dp))
+    Bar(rememberSongFraction(progress), Color.White, Modifier.height(4.dp))
 }
 
 @Composable
@@ -545,7 +554,10 @@ private fun DashboardPreview() {
             ),
         ),
         music = MusicState.Ready(
-            Track("Song title", "Artist", art = null, playing = true, canGoBack = true, canSkip = true),
+            Track(
+                "Song title", "Artist", art = null, playing = true, canGoBack = true, canSkip = true,
+                progress = Progress(position = 80_000, measuredAt = 0, speed = 0f, duration = 200_000),
+            ),
             session = null,
         ),
     )

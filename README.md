@@ -17,7 +17,7 @@ The weather tile asks for approximate location only. The app rounds it to about 
 
 The calendar tile reads the calendars synced to the tablet. Your events never leave it. As a screen saver, the dashboard can be seen without unlocking the tablet, including your events.
 
-The music tile needs notification access, because that is the only way Android lets an app control the music in another one. The app never reads your notifications, and asks Android not to send it any. It can also see which music apps are installed, so it can open them.
+The music tile needs notification access, because that is the only way Android lets an app control the music in another one. The app never reads your notifications, and asks Android not to send it any. It can also see which music apps are installed, and remembers the last one you used, so it can open it when nothing is playing.
 
 There are no ads, accounts or tracking.
 
