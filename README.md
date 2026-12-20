@@ -3,9 +3,19 @@ i wanted a simple dashboard with no ads and with my customizations so im making 
 
 An always-on dashboard for Android tablets (Android 8 or newer). It shows the time, date, battery, weather, the current and next calendar events, and controls for whatever is playing in Spotify or another music app.
 
-## Running it
+## Installing it
 
-Open the folder in Android Studio, connect a tablet and press Run. Then tap each tile that asks for a permission. After that, tapping the calendar or music tile opens that app.
+1. On the tablet, download the APK from the [latest release](https://github.com/Haseeb564/Tablet-Dashboard/releases/latest) and open it. Android first asks you to allow installing apps from your browser. Samsung tablets may block it while Auto Blocker is on, under Settings > Security and privacy.
+2. Open Dashboard and tap each tile that asks for a permission.
+3. If Android says the music tile's setting is restricted, open Settings > Apps > Dashboard, tap the three dots in the corner, choose **Allow restricted settings**, and try again. Android does this for apps from outside the Play Store.
+
+To update, install the newer APK over the old one. Your settings stay.
+
+To build it yourself instead, open the folder in Android Studio, connect a tablet and press Run.
+
+## Using it
+
+Tapping the calendar or music tile opens that app.
 
 The settings button in the top corner lets you pick a digital or analogue clock, 24-hour or AM/PM time, turn tiles off, drag them into a different order, and change night mode.
 

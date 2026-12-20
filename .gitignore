@@ -6,3 +6,9 @@ build/
 *.iml
 captures/
 .cxx/
+
+# Signing keys must never be published.
+*.jks
+*.keystore
+*.p12
+keystore.properties
